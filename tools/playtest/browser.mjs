@@ -31,5 +31,5 @@ export async function launch({ width = 1280, height = 720, mobile = false } = {}
 /** Opens a URL and waits until the page reports itself ready. */
 export async function open(page, url, timeout = 30000) {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.title === 'ready' || window.__ready === true, { timeout });
+  await page.waitForFunction(() => document.title === 'ready' || window.__ready === true, { timeout, polling: 60 });
 }

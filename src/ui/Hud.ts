@@ -152,9 +152,16 @@ export class Hud {
     caps[0]!.innerHTML = cap('left') + cap('right');
     caps[1]!.innerHTML = cap('up');
     caps[2]!.innerHTML = cap('down');
+    // a thumb in a hurry: straight after a swipe the browser may never get round to a click
+    let held = -1e9;
+    this.q('.hold').addEventListener('pointerdown', (e) => {
+      if ((e as PointerEvent).pointerType !== 'touch') return;
+      held = e.timeStamp;
+      this.onAction('pause');
+    });
     el.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-      if (!b) return;
+      if (!b || (b.classList.contains('hold') && e.timeStamp - held < 900)) return;
       b.blur();
       this.onAction(b.dataset.act as Action);
     });

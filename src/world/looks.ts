@@ -1,5 +1,5 @@
 import { FX } from '../render/Pipeline';
-import { hex, U } from '../render/uniforms';
+import { hex, OUTSIDE, U } from '../render/uniforms';
 
 /** The colour script: one entry per place, nudged by weather as the days go on. */
 export interface Look {
@@ -23,6 +23,9 @@ export interface Look {
   cloud: number;
   lamps: number;
   shadow: number;
+  /** Colour and depth of whatever has settled on the ground, and how wet it is. */
+  cover?: [number, number, number, number];
+  wet?: number;
 }
 
 const street: Look = {
@@ -86,19 +89,25 @@ const mix3 = (a: readonly number[], k: readonly number[]) => a.map((v, i) => v *
 export function weathered(l: Look, w: Weather): Look {
   switch (w) {
     case 'smog':
-      return { ...l, lit: mix3(l.lit, [0.86, 0.85, 0.84]), shade: mix3(l.shade, [1.1, 1.07, 1.0]), horizon: '#c3beaa', zenith: '#a9a797', glow: '#e4d9b8', fog: [l.fog[0] * 1.55, 1.35, 0.98, l.fog[3]], cloud: 0.2, shadow: l.shadow * 0.55 };
+      return { ...l, lit: mix3(l.lit, [0.86, 0.85, 0.84]), shade: mix3(l.shade, [1.1, 1.07, 1.0]), horizon: '#c3beaa', zenith: '#a9a797', glow: '#e4d9b8', fog: [l.fog[0] * 2.6, 1.3, 0.985, l.fog[3] * 0.3], cloud: 0.1, shadow: l.shadow * 0.45 };
     case 'rain':
-      return { ...l, lit: mix3(l.lit, [0.74, 0.79, 0.85]), shade: mix3(l.shade, [0.9, 0.95, 1.0]), horizon: '#a8b2b3', zenith: '#5f7078', glow: '#b9c2bf', fog: [l.fog[0] * 1.3, 1.4, 0.98, l.fog[3]], grade: [0.55, 1.2, 0.0, 0.55], cloud: 1, shadow: l.shadow * 0.3 };
+      return { ...l, lit: mix3(l.lit, [0.74, 0.79, 0.85]), shade: mix3(l.shade, [0.9, 0.95, 1.0]), horizon: '#a8b2b3', zenith: '#5f7078', glow: '#b9c2bf', fog: [l.fog[0] * 1.3, 1.4, 0.98, l.fog[3]], grade: [0.55, 1.2, 0.0, 0.55], cloud: 1, shadow: l.shadow * 0.3, wet: 1 };
     case 'snow':
-      return { ...l, lit: mix3(l.lit, [0.98, 1.0, 1.06]), shade: mix3(l.shade, [1.16, 1.17, 1.18]), horizon: '#dde2e0', zenith: '#aab8bd', glow: '#eef0ea', fog: [l.fog[0] * 1.35, 1.4, 0.98, l.fog[3]], cloud: 0.4, shadow: l.shadow * 0.5 };
+      return { ...l, lit: mix3(l.lit, [0.98, 1.0, 1.06]), shade: mix3(l.shade, [1.16, 1.17, 1.18]), horizon: '#dde2e0', zenith: '#aab8bd', glow: '#eef0ea', fog: [l.fog[0] * 1.35, 1.4, 0.98, l.fog[3]], cloud: 0.4, shadow: l.shadow * 0.5, cover: [0.93, 0.95, 0.96, 1] };
     case 'sand':
-      return { ...l, lit: mix3(l.lit, [1.02, 0.92, 0.7]), shade: mix3(l.shade, [1.05, 0.92, 0.72]), horizon: '#c9a868', zenith: '#a5864f', glow: '#e0bf7c', fog: [l.fog[0] * 1.6, 1.3, 0.97, l.fog[3]], lightTint: '#f0dcae', shadowTint: '#33291e', cloud: 0.3, shadow: l.shadow * 0.6 };
+      return { ...l, lit: mix3(l.lit, [1.02, 0.92, 0.7]), shade: mix3(l.shade, [1.05, 0.92, 0.72]), horizon: '#c9a868', zenith: '#a5864f', glow: '#e0bf7c', fog: [l.fog[0] * 1.6, 1.3, 0.97, l.fog[3]], lightTint: '#f0dcae', shadowTint: '#33291e', cloud: 0.3, shadow: l.shadow * 0.6, cover: [0.75, 0.6, 0.36, 0.8] };
     default:
       return l;
   }
 }
 
-export function applyLook(l: Look) {
+/** `open` is whether the runner herself is out in it. */
+export function applyLook(l: Look, open = false) {
+  OUTSIDE.uCover.value.set(...(l.cover ?? [1, 1, 1, 0]));
+  OUTSIDE.uWet.value = l.wet ?? 0;
+  U.uCover.value.copy(OUTSIDE.uCover.value);
+  if (!open) U.uCover.value.w = 0;
+  U.uWet.value = open ? OUTSIDE.uWet.value : 0;
   U.uSunDir.value.set(...l.sun).normalize();
   U.uLit.value.set(...l.lit);
   U.uShade.value.set(...l.shade);

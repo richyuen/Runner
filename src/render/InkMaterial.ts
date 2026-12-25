@@ -138,6 +138,8 @@ uniform float uShadowAmt;
 uniform highp sampler2DShadow uShadowMap;
 uniform mat4 uShadowMat;
 uniform float uShadowPad;
+uniform vec4 uCover;
+uniform float uWet;
 varying vec3 vWPos;
 varying vec3 vN;
 varying vec3 vOPos;
@@ -180,6 +182,25 @@ void main() {
   bool emit = vCol.a > 1.5 && vCol.a < 2.5;
   bool glass = vCol.a > 2.5 && vCol.a < 3.5;
   bool signal = vCol.a > 3.5;
+  vec3 V = normalize(vWPos - cameraPosition);
+  float sheen = 0.0;
+
+  #ifndef SMEAR
+  // Snow and sand settle thickly where nobody goes and wear into tracks down the road
+  if (uCover.a > 0.0 && N.y > 0.3 && !accent && !signal && !emit) {
+    float road = vWPos.y < 0.12 ? 1.0 - smoothstep(3.2, 3.9, abs(vWPos.x)) : 0.0;
+    float worn = texture2D(uNoise, vec2(vWPos.x * 0.42, vWPos.z * 0.011)).r;
+    float heap = texture2D(uNoise, vWPos.xz * 0.21 + vWPos.y * 0.3).g;
+    float c = smoothstep(0.3, 0.7, N.y) * uCover.a - road * (0.12 + 0.85 * worn);
+    base = mix(base, uCover.rgb * (0.94 + 0.12 * fine), smoothstep(0.40, 0.52, c + (heap - 0.5) * 0.45) * 0.94);
+  }
+  // Rain turns the road into a poor mirror: sky down the middle, buildings up the sides
+  if (uWet > 0.0 && N.y > 0.8 && vWPos.y < 0.4) {
+    float pool = smoothstep(0.44, 0.60, texture2D(uNoise, vWPos.xz * vec2(0.16, 0.045)).r + (fine - 0.5) * 0.12);
+    sheen = uWet * pow(1.0 - clamp(-V.y, 0.0, 1.0), 2.2) * mix(0.28, 0.97, pool);
+    base *= 1.0 - 0.38 * uWet;
+  }
+  #endif
 
   vec3 shade = uShade * (0.88 + 0.24 * N.y);
   if (accent) shade = mix(shade, vec3(0.80, 0.76, 0.78), 0.55);
@@ -211,11 +232,15 @@ void main() {
   if (signal) col = vCol.rgb * (0.93 + 0.12 * lit) + (fine - 0.5) * 0.06;
   if (emit) col = mix(col * 0.86, vCol.rgb * 1.08 + (fine - 0.5) * 0.05, uGlow);
 
+  if (sheen > 0.0) {
+    float sides = smoothstep(0.8, 5.0, abs(vWPos.x) + (fine - 0.5) * 2.4);
+    col = mix(col, mix(uHorizon * 1.12, uShade * 0.40, sides), sheen);
+  }
+
   // Everything dissolves into paper with distance
   float f = 1.0 - exp(-pow(vDepth * uFog.x, uFog.y));
   f *= uFog.z * exp(-max(vWPos.y, 0.0) * uFog.w * 0.35);
   if (signal) f *= 0.3;
-  vec3 V = normalize(vWPos - cameraPosition);
   vec3 air = mix(uHorizon, uSunGlow, pow(max(dot(V, uSunDir), 0.0), 5.0) * 0.8);
   col = mix(col, air, f * (emit ? 1.0 - 0.4 * uGlow : 1.0));
 

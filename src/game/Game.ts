@@ -19,7 +19,7 @@ import { Cuts } from './cuts';
 import { Juice } from './Juice';
 import { buildLevel, type Level, type Obstacle } from './Level';
 import { Player } from './Player';
-import { Rig } from './Rig';
+import { Rig, type Room } from './Rig';
 import { ORDER, type Zone, type ZoneId, ZONES } from './zones';
 
 /** Seconds on the clock when the alarm goes off. */
@@ -27,9 +27,15 @@ const START = 30;
 const CLOCK_MAX = 59;
 /** A trail of four is worth one second. */
 const TICK = 0.25;
-const COST = { trip: 2.5, bump: 1.5, crash: 3.5 };
+/** On top of the time it takes to pick herself up. Tuned with tools/playtest/days.mjs. */
+const COST = { trip: 1.5, bump: 1, crash: 2.5 };
+/** Handed over at the end of each leg: generous at first, tighter every day. */
+const legBonus = (day: number) => Math.max(4, 9.5 - day * 0.5);
 const RUSH_TIME = 4.6;
 const WEATHERS: Weather[] = ['clear', 'smog', 'rain', 'clear', 'snow', 'sand'];
+const forecast = (day: number) => WEATHERS[(day - 1) % WEATHERS.length]!;
+/** How near the camera may get to the side of something it is passing, in metres. */
+const BERTH = 0.34;
 const BEST_KEY = 'runner.best';
 const PREFS_KEY = 'runner.prefs';
 
@@ -120,7 +126,7 @@ export class Game {
   private learned = new Set<string>();
   private lastStep = 0;
   private walkT = 0;
-  private bot = new Bot();
+  readonly bot = new Bot();
   private intro = 0;
   /** A run-in shot is on, possibly looking back the way she came. */
   private leading = false;
@@ -143,7 +149,7 @@ export class Game {
     this.hero.body.add(this.bike.root);
     this.stage = new Stage(assets);
     // only slim things out there cast shadows, or the buildings would keep the sun out for good
-    this.outside = new Stage(assets, (p) => /^(pole|tree|lamp|span)/.test(p));
+    this.outside = new Stage(assets, (p) => /^(pole|tree|lamp|span)/.test(p), true);
     this.cuts = new Cuts(this);
     this.scene.add(this.hero.root, this.hero.scarf.mesh, this.stage.root, this.outside.root, this.bits.root, this.sky.mesh, this.cuts.set);
     this.input.onAction = this.hud.onAction = (a) => this.act(a);
@@ -244,6 +250,7 @@ export class Game {
   /** Jump straight into one zone, for testing. */
   warp(id: ZoneId, day: number, on = true) {
     this.day = day;
+    this.weather = forecast(day);
     this.left = START;
     this.hud.clear();
     this.script = (function* (g: Game): Script {
@@ -260,7 +267,7 @@ export class Game {
       this.days = [];
     }
     for (this.day = day; ; this.day++, from = 0) {
-      this.weather = this.day === 1 ? 'clear' : WEATHERS[(this.day - 1) % WEATHERS.length]!;
+      this.weather = forecast(this.day);
       if (!from) {
         yield* this.cuts.morning();
         this.left = Math.max(this.left, START - (this.day - 1) * 1.5);
@@ -292,7 +299,7 @@ export class Game {
       }
     }
     if (id !== 'office') {
-      const bonus = Math.max(3, 6.5 - this.day * 0.5);
+      const bonus = legBonus(this.day);
       this.addTime(bonus);
       this.hud.pop(`+${bonus.toFixed(1)}`, 'time');
     }
@@ -300,11 +307,55 @@ export class Game {
   }
 
   look(name: LookName, outdoors = false) {
-    applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name]);
+    applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name], name === 'street' || name === 'bike');
   }
 
-  /** Build a zone and drop her at the start of it. */
+  /** Cut to a zone. */
   enter(id: ZoneId) {
+    this.build(id);
+    const z = this.zone;
+    this.hud.slam(z.glyph, z.word);
+    // every day is a little higher and tighter than the last
+    this.audio.section(z.music, Math.min(6, this.day - 1));
+  }
+
+  /**
+   * Draw one frame of everything while the curtain is still down. The first use of a shader or a mesh
+   * costs a fifth of a second, and it would always fall on a cut.
+   */
+  *warm(): Generator<void> {
+    const live = this.weather;
+    this.day = 3;
+    this.weather = 'rain';
+    this.seed ^= 1;
+    for (const id of ORDER) {
+      this.build(id);
+      this.bits.dust(0, 0, -2, 1, 1);
+      this.bits.smoke(0, 0, -2, 1, 0);
+      this.bits.splat(0, 1, -2, 1, 1);
+      this.bits.spark(0, 1, -2, 1, 0);
+      this.bits.sheets(0, 1, -2, 1, 1, 0);
+      this.bits.splash(0, 0, -2, 1, 0);
+      for (const s of [0, this.level.length * 0.5]) {
+        this.player.s = s;
+        this.frame(0, s);
+        this.pose(0);
+        this.camera(0, 0);
+        this.stage.update(s, 75, this.zone.ahead);
+        this.sky.update(0, this.rig.cam.position, this.wind);
+        this.bits.update(0.02);
+        this.draw();
+      }
+      yield;
+    }
+    this.weather = live;
+    this.day = 1;
+    this.seed ^= 1;
+    this.juice.reset();
+  }
+
+  /** Lay out a zone and drop her at the start of it. */
+  private build(id: ZoneId) {
     const z = (this.zone = ZONES[id]);
     this.state = 'run';
     this.staged = false;
@@ -345,9 +396,6 @@ export class Game {
     this.hero.play(id === 'bike' ? 'bike' : 'run', 60, true);
     this.hero.snap();
     this.rig.cut(z.angles[0]!);
-    this.hud.slam(z.glyph, z.word);
-    // every day is a little higher and tighter than the last
-    this.audio.section(z.music, Math.min(6, this.day - 1));
   }
 
   showOutside(at: number, s: number, y = 0) {
@@ -734,6 +782,49 @@ export class Game {
     if (p.sliding > 0 && Math.random() < dt * 60) this.bits.dust(p.x, g, -p.s - 0.2, 1, 0.9, p.speed * 0.6);
   }
 
+  private gap: Room = { lo: 0, hi: 0, soonLo: 0, soonHi: 0, floor: 0, roof: 0 };
+  /**
+   * The camera goes over low things, under hanging things and round tall things, never through them. It trails
+   * her, so it is still passing whatever she has just left behind.
+   */
+  private room = (s: number, y: number): Room => {
+    const r = this.gap;
+    r.lo = r.soonLo = r.floor = -99;
+    r.hi = r.soonHi = r.roof = 99;
+    const x = this.rig.cam.position.x;
+    const soon = Math.max(5, this.player.speed * 0.3);
+    const obs = this.level.obstacles;
+    for (let i = this.first; i < obs.length; i++) {
+      const o = obs[i]!;
+      const k = o.kind;
+      if (o.s - k.l > s + 40) break;
+      if ((o.hit && k.l < 1.1) || s > o.s + k.l + 0.3 || s < o.s - k.l - soon) continue;
+      const g = this.zone.ground(o.s);
+      const inWay = k.span === 'full' || Math.abs(x - o.x) < k.w + BERTH;
+      if (k.way === 'slide') {
+        if (inWay && y < g + k.y1 + 0.15) r.roof = Math.min(r.roof, g + k.y0 - 0.2);
+      } else if (k.y1 < 1.6) {
+        if (inWay) r.floor = Math.max(r.floor, g + k.y1 + 0.25);
+      } else if (y < g + k.y1 + 0.15) {
+        // keep to whichever side it is already on, or to hers if it has yet to choose
+        const now = s > o.s - k.l - 0.3;
+        const right = (now ? x : this.player.x) > o.x;
+        const edge = o.x + (right ? 1 : -1) * (k.w + BERTH);
+        if (right) {
+          r.soonLo = Math.max(r.soonLo, edge);
+          if (now) r.lo = Math.max(r.lo, edge);
+        } else {
+          r.soonHi = Math.min(r.soonHi, edge);
+          if (now) r.hi = Math.min(r.hi, edge);
+        }
+      }
+    }
+    // hemmed in: split the difference
+    if (r.lo > r.hi) r.lo = r.hi = (r.lo + r.hi) / 2;
+    if (r.soonLo > r.soonHi) r.soonLo = r.soonHi = (r.soonLo + r.soonHi) / 2;
+    return r;
+  };
+
   private camera(real: number, dt: number) {
     const p = this.player;
     const z = this.zone;
@@ -754,7 +845,7 @@ export class Game {
     }
     const rush = clamp((p.speed - 15) / 26) * 0.75 + (this.rush > 0 ? 0.55 : 0);
     this.leading = this.cuts.lead(z.id, this.intro, real);
-    if (!this.leading) this.rig.chase(dt, { s: p.s, x: p.x, y: p.y, vx: p.vx, slide: p.sliding > 0 ? 1 : 0, rush, ground: z.ground, limitX: z.limitX, limitY: z.limitY });
+    if (!this.leading) this.rig.chase(dt, { s: p.s, x: p.x, y: p.y, vx: p.vx, slide: p.sliding > 0 ? 1 : 0, rush, ground: z.ground, limitX: z.limitX, limitY: z.limitY, room: this.room });
     FX.shutter = 1 / (this.rush > 0 ? 46 : 72);
     this.drift.set(p.vx * 0.5, 0, -p.speed);
     this.focus.set(0, z.ground(p.s + 20), -p.s - (z.outdoors && z.id !== 'bus' && z.id !== 'train' ? 24 : 16));

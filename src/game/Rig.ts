@@ -29,6 +29,19 @@ export interface ChaseState {
   ground: (s: number) => number;
   limitX: number;
   limitY: number;
+  /** Where the camera may be at `s` metres along and `y` up, given what it is passing. */
+  room: (s: number, y: number) => Room;
+}
+
+export interface Room {
+  /** Clear to here right now. */
+  lo: number;
+  hi: number;
+  /** What it will have to fit through in a moment. */
+  soonLo: number;
+  soonHi: number;
+  floor: number;
+  roof: number;
 }
 
 const KEYS = ['x', 'y', 'z', 'lx', 'ly', 'lz', 'fov', 'roll', 'follow'] as const;
@@ -99,12 +112,13 @@ export class Rig {
     const h = a.y + tall * 0.35;
     const fresh = Number.isNaN(this.x);
     const follow = lerp(a.follow, 0.92, tall);
-    const wx = clamp(c.x * follow + a.x * (1 - tall * 0.7), -c.limitX, c.limitX);
-    this.x = fresh ? wx : damp(this.x, wx, 15, dt);
+    const room = c.room(c.s - z, fresh ? c.ground(c.s - z) + h : this.y);
+    const wx = clamp(clamp(c.x * follow + a.x * (1 - tall * 0.7), -c.limitX, c.limitX), room.soonLo, room.soonHi);
+    this.x = clamp(fresh ? wx : damp(this.x, wx, 15, dt), room.lo, room.hi);
     const lx = c.x * lerp(follow, 1, 0.35) + a.lx;
     this.lookX = fresh ? lx : damp(this.lookX, lx, 11, dt);
     const g = Math.max(c.ground(c.s - z), c.ground(c.s) - 0.4);
-    const wy = Math.min(g + h + c.y * 0.42 - c.slide * Math.min(0.62, h * 0.3), g + c.limitY);
+    const wy = clamp(Math.min(g + h + c.y * 0.42 - c.slide * Math.min(0.62, h * 0.3), g + c.limitY), room.floor, Math.max(room.floor, room.roof));
     this.y = fresh ? wy : damp(this.y, wy, 16, dt);
     const ly = c.ground(c.s + a.lz) + a.ly + c.y * 0.5 - c.slide * 0.3;
     this.lookY = fresh ? ly : damp(this.lookY, ly, 14, dt);

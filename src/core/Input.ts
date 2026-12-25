@@ -5,7 +5,9 @@ const KEYS: Record<string, Action> = {
   ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'down',
   Enter: 'start', KeyR: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'calm',
 };
+/** How far a finger goes, in pixels, before it means something, and before it has clearly turned a corner. */
 const SWIPE = 22;
+const CORNER = 40;
 
 /** Keyboard, swipe and gamepad, all reduced to one stream of discrete actions. */
 export class Input {
@@ -33,30 +35,36 @@ export class Input {
     let id = -1;
     let x = 0;
     let y = 0;
-    let moved = false;
+    let last: Action | null = null;
     el.addEventListener('pointerdown', (e) => {
       this.onTouch(e.pointerType === 'touch');
       id = e.pointerId;
       x = e.clientX;
       y = e.clientY;
-      moved = false;
+      last = null;
       this.onGesture();
     });
     addEventListener('pointermove', (e) => {
       if (e.pointerId !== id) return;
       const dx = e.clientX - x;
       const dy = e.clientY - y;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return;
-      this.onAction(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
-      // re-anchor so one long drag can chain several moves
+      const most = Math.max(Math.abs(dx), Math.abs(dy));
+      if (most < (last ? CORNER : SWIPE)) return;
+      const way: Action = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+      if (way !== last) {
+        // thumbs travel in arcs: only a definite change of direction is a second move
+        if (last && most < 1.7 * Math.min(Math.abs(dx), Math.abs(dy))) return;
+        last = way;
+        this.onAction(way);
+      }
+      // one swipe is one move, however long it is
       x = e.clientX;
       y = e.clientY;
-      moved = true;
     });
     const end = (e: PointerEvent) => {
       if (e.pointerId !== id) return;
       id = -1;
-      if (!moved) this.onAction('start');
+      if (!last) this.onAction('start');
     };
     addEventListener('pointerup', end);
     addEventListener('pointercancel', () => (id = -1));

@@ -1,6 +1,7 @@
 // Contact sheets of the game running with the autopilot on, at a fixed timestep.
 //   node tools/playtest/film.mjs <out.jpg> "<query>" <start s> <step s> <frames> [cols] [WxH] [hud]
 // <start s> may also name a state (title, cut, run, late): it then runs until the game gets there.
+// Anything after an @ in the query is run just before the first frame, with the game as `g`: "zone=bike&auto@g.drink()".
 // Several sheets can be made in one go by separating the arguments with "--".
 import { launch, open } from './browser.mjs';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +11,8 @@ import path from 'node:path';
 
 const jobs = process.argv.slice(2).join('\u0001').split('\u0001--\u0001').map((j) => j.split('\u0001'));
 
-async function sheet([out, query, start = '0', step = '0.25', count = '12', cols = '4', size = '640x360', hud]) {
+async function sheet([out, what, start = '0', step = '0.25', count = '12', cols = '4', size = '640x360', hud]) {
+  const [query, js] = what.split('@');
   const [width, height] = size.split('x').map(Number);
   const { browser, page, errors } = await launch({ width, height, mobile: width < height });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-'));
@@ -32,6 +34,7 @@ async function sheet([out, query, start = '0', step = '0.25', count = '12', cols
       }, start);
       console.log(path.basename(out), `reached '${start}' after ${t.toFixed(1)} s`);
     } else await adv(+start);
+    if (js) await page.evaluate((code) => new Function('g', code)(window.__game), js);
     let info = '';
     for (let i = 0; i < +count; i++) {
       if (i) await adv(+step);

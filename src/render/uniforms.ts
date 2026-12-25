@@ -56,4 +56,11 @@ export const U = {
   uShadowAmt: u(1),
   /** Half a pixel per metre of depth: keeps cables and twigs from breaking up into dashes. */
   uThin: u(0.001),
+  /** What has settled on anything facing up: its colour, and how much of it there is, 0..1 */
+  uCover: u(new THREE.Vector4(1, 1, 1, 0)),
+  /** 0 dry, 1 pouring. */
+  uWet: u(0),
 };
+
+/** The same two again for what is seen through a window: it snows out there, not in here. */
+export const OUTSIDE = { uCover: u(new THREE.Vector4(1, 1, 1, 0)), uWet: u(0) };

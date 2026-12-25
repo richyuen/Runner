@@ -89,11 +89,15 @@ vec3 sky(vec2 uv) {
   return c;
 }
 
+// rain and snow fall in front of the drawing: they have no outline and cause none
+const float FLECK = 1024.0;
+vec4 behind(vec4 s, vec4 c) { return s.w >= FLECK ? c : s; }
+
 vec2 crossEdge(vec2 p, vec2 r, vec4 c) {
-  vec4 a = texture(tInfo, p + vec2(r.x, r.y));
-  vec4 b = texture(tInfo, p - vec2(r.x, r.y));
-  vec4 d = texture(tInfo, p + vec2(-r.x, r.y));
-  vec4 e = texture(tInfo, p - vec2(-r.x, r.y));
+  vec4 a = behind(texture(tInfo, p + vec2(r.x, r.y)), c);
+  vec4 b = behind(texture(tInfo, p - vec2(r.x, r.y)), c);
+  vec4 d = behind(texture(tInfo, p + vec2(-r.x, r.y)), c);
+  vec4 e = behind(texture(tInfo, p - vec2(-r.x, r.y)), c);
   // 1/z is linear across a flat surface, so its second difference only fires on real depth breaks
   float ic = 1.0 / max(c.z, 0.05);
   vec4 iz = 1.0 / max(vec4(a.z, b.z, d.z, e.z), 0.05);
@@ -141,8 +145,8 @@ void main() {
       for (int i = 0; i < 8; i++) {
         float a = float(i) * 0.7854 + 0.39;
         vec2 q = vUv + n1 * px * s * 2.0 + vec2(cos(a), sin(a)) * r * 3.4;
-        float f = texture(tColor, q).a;
-        vec4 g = texture(tInfo, q);
+        float f = textureLod(tColor, q, 0.0).a;
+        vec4 g = textureLod(tInfo, q, 0.0);
         if (f > 0.2 && g.z > 0.0 && g.z < mine - 0.25 && g.w < uHeroId) lit = max(lit, 1.0 - smoothstep(45.0, 110.0, g.z));
       }
     }
@@ -150,6 +154,16 @@ void main() {
   }
   // pickups are drawn with a finer pen
   if (col.a > 0.98 && c0.w < uHeroId) line *= 1.0 - 0.75 * smoothstep(9.0, 30.0, c0.z);
+
+  // a stroke of white over the dark and a stroke of ink over the light
+  if (c0.w >= FLECK) {
+    vec2 q = vUv + vec2(9.0, 3.0) * px * s;
+    vec4 g = texture(tInfo, q);
+    vec3 bg = g.z <= 0.0 ? sky(q) : texture(tColor, q).rgb;
+    float dark = smoothstep(0.62, 0.42, luma(bg));
+    rgb = mix(bg, mix(INK * 2.0, PAPER, dark), mix(0.38, 0.80, dark));
+    line = 0.0;
+  } else if (c1.w >= FLECK || c2.w >= FLECK) line *= 0.3;
 
   float l = luma(rgb);
   // in the dark the line becomes a scratch of light on the lit side, scraperboard style
@@ -347,6 +361,8 @@ class Pass {
 /** Objects on this layer cast shadows. */
 export const CAST_LAYER = 1;
 const SHADOW_SIZE = 2048;
+/** No more than this many pixels, whatever the screen: ink does not get better past here, only slower. */
+const MAX_PIXELS = 3.7e6;
 
 export class Pipeline {
   readonly renderer: THREE.WebGLRenderer;
@@ -400,7 +416,7 @@ export class Pipeline {
   }
 
   resize(w: number, h: number, dpr: number) {
-    const r = Math.min(dpr, 2) * this.scale;
+    const r = Math.min(dpr, 2, Math.sqrt(MAX_PIXELS / (w * h))) * this.scale;
     this.renderer.setPixelRatio(1);
     const W = Math.max(2, Math.round(w * r));
     const H = Math.max(2, Math.round(h * r));

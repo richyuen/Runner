@@ -18,6 +18,17 @@ const UNDER = new Set<string>(['bass', 'drone', 'taiko', 'heart']);
 /** How far ahead notes are handed to the browser, in seconds. */
 const AHEAD = 0.14;
 
+/** The same sound in a different number of samples. */
+function stretch(w: Wave, n: number) {
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = (i * (w.length - 1)) / Math.max(1, n - 1);
+    const k = Math.floor(p);
+    out[i] = w[k]! + ((w[k + 1] ?? 0) - w[k]!) * (p - k);
+  }
+  return out;
+}
+
 /**
  * Plays the score and the effects. All the sound is computed up front, so once it is running
  * the only work left is telling the browser what to play when.
@@ -64,9 +75,11 @@ export class Engine implements Sound {
       const l = this.waves.get('room.l');
       const r = this.waves.get('room.r');
       if (!l || !r) return;
-      const ir = c.createBuffer(2, l.length, SR);
-      ir.copyToChannel(l as Float32Array<ArrayBuffer>, 0);
-      ir.copyToChannel(r as Float32Array<ArrayBuffer>, 1);
+      // unlike everything else, an echo has to be at the sound card's own rate
+      const n = Math.floor((l.length * c.sampleRate) / SR);
+      const ir = c.createBuffer(2, n, c.sampleRate);
+      ir.copyToChannel(stretch(l, n), 0);
+      ir.copyToChannel(stretch(r, n), 1);
       this.echo.buffer = ir;
       return;
     }

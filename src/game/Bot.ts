@@ -3,10 +3,15 @@ import type { Player } from './Player';
 
 /** Follows the route the generator knows to be safe. Proves levels can be finished, and plays the demo. */
 export class Bot {
+  /** Chance of fluffing any one move, 0..1. Lets tests stand in for players of every standard. */
+  slip = 0;
   private i = 0;
+  private judged = -1;
+  private fluffed = false;
 
   reset() {
     this.i = 0;
+    this.judged = -1;
   }
 
   drive(p: Player, level: Level) {
@@ -14,6 +19,11 @@ export class Bot {
     while (this.i < path.length && path[this.i]!.s < p.s - 0.3) this.i++;
     const q = path[this.i];
     if (!q) return;
+    if (this.judged !== this.i) {
+      this.judged = this.i;
+      this.fluffed = Math.random() < this.slip;
+    }
+    if (this.fluffed) return;
     const eta = (q.s - p.s) / Math.max(6, p.speed);
     // wait until whatever she just passed is behind her before stepping across
     if (p.lane !== q.lane && eta < 0.62 && p.s > q.open) p.move(Math.sign(q.lane - p.lane));

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Assets } from '../render/Assets';
 import { InkMaterial } from '../render/InkMaterial';
 import { CAST_LAYER } from '../render/Pipeline';
+import { OUTSIDE } from '../render/uniforms';
 
 export type MatKind = 'solid' | 'crowd' | 'wind' | 'wire' | 'ground' | 'sheer';
 
@@ -203,15 +204,16 @@ export class Stage {
   private mats: Record<MatKind, InkMaterial>;
   private seed = 1;
 
-  /** `casts` picks which props throw shadows. */
-  constructor(private assets: Assets, private casts: (prop: string) => boolean = () => true) {
+  /** `casts` picks which props throw shadows. `outside` is for scenery seen through a window. */
+  constructor(private assets: Assets, private casts: (prop: string) => boolean = () => true, outside = false) {
+    const uniforms = outside ? OUTSIDE : undefined;
     this.mats = {
-      solid: new InkMaterial(),
-      crowd: new InkMaterial({ crowd: true }),
-      wind: new InkMaterial({ wind: true, thin: true, doubleSide: true }),
-      wire: new InkMaterial({ thin: true }),
-      ground: new InkMaterial(),
-      sheer: new InkMaterial({ doubleSide: true }),
+      solid: new InkMaterial({ uniforms }),
+      crowd: new InkMaterial({ crowd: true, uniforms }),
+      wind: new InkMaterial({ wind: true, thin: true, doubleSide: true, uniforms }),
+      wire: new InkMaterial({ thin: true, uniforms }),
+      ground: new InkMaterial({ uniforms }),
+      sheer: new InkMaterial({ doubleSide: true, uniforms }),
     };
   }
 

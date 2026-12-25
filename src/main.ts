@@ -3,52 +3,74 @@ import { Input } from './core/Input';
 import { Game } from './game/Game';
 import type { ZoneId } from './game/zones';
 import { Assets } from './render/Assets';
+import { Governor } from './render/Governor';
 import { Pipeline } from './render/Pipeline';
 import { Hud } from './ui/Hud';
 
-const q = new URLSearchParams(location.search);
-const canvas = document.getElementById('view') as HTMLCanvasElement;
-const pipe = new Pipeline(canvas);
-const assets = new Assets();
-const base = import.meta.env.BASE_URL + 'assets/';
-const [rig] = await Promise.all([assets.rig(base + 'runner.glb'), ...['street', 'people', 'transit', 'office', 'cuts'].map((k) => assets.kit(`${base}${k}.glb`))]);
+const wait = document.getElementById('wait')!;
 
-const audio = new Engine();
-audio.prepare();
-const input = new Input(canvas);
-const hud = new Hud(document.getElementById('ui')!);
-const game = new Game(assets, rig, pipe, hud, audio, input);
+async function start() {
+  const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const pipe = new Pipeline(canvas);
+  const assets = new Assets();
+  const base = import.meta.env.BASE_URL + 'assets/';
+  const [rig] = await Promise.all([assets.rig(base + 'runner.glb'), ...['street', 'people', 'transit', 'office', 'cuts'].map((k) => assets.kit(`${base}${k}.glb`))]);
 
-const fit = () => {
-  pipe.resize(innerWidth, innerHeight, devicePixelRatio);
-  game.rig.resize(innerWidth / innerHeight);
-};
-addEventListener('resize', fit);
-fit();
-input.onGesture = () => audio.unlock();
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && (game.state === 'run' || game.state === 'cut')) game.setPaused(true);
-  audio.hidden(document.hidden);
-});
-game.toTitle();
+  const audio = new Engine();
+  audio.prepare();
+  const input = new Input(canvas);
+  const hud = new Hud(document.getElementById('ui')!);
+  const game = new Game(assets, rig, pipe, hud, audio, input);
 
-if (import.meta.env.DEV || q.has('dev')) {
-  // hooks for tools/playtest
+  const fit = () => {
+    pipe.resize(innerWidth, innerHeight, devicePixelRatio);
+    game.rig.resize(innerWidth / innerHeight);
+  };
+  addEventListener('resize', fit);
+  fit();
+  input.onGesture = () => audio.unlock();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && (game.state === 'run' || game.state === 'cut')) game.setPaused(true);
+    audio.hidden(document.hidden);
+  });
+  // give the browser a breath between places, so the loading screen keeps moving
+  for (const _ of game.warm()) await new Promise((r) => setTimeout(r));
+  game.toTitle();
+
+  const q = new URLSearchParams(location.search);
+  if (import.meta.env.DEV || q.has('dev')) hooks(game, q);
+  if (!q.has('manual')) {
+    const governor = new Governor(pipe, fit);
+    let last = performance.now();
+    const loop = (t: number) => {
+      const dt = (t - last) / 1000;
+      last = t;
+      game.update(Math.min(0.05, Math.max(0, dt)));
+      game.draw();
+      governor.frame(dt);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+  wait.remove();
+  Object.assign(window, { __ready: true });
+}
+
+/** Ways in for tools/playtest: `?dev&zone=train&day=3&auto` and so on. */
+function hooks(game: Game, q: URLSearchParams) {
   Object.assign(window, { __game: game });
   if (q.has('seed')) game.seed = +q.get('seed')!;
   if (q.has('auto')) game.auto = true;
+  if (q.has('slip')) game.bot.slip = +q.get('slip')!;
   if (q.has('zone')) game.warp(q.get('zone') as ZoneId, +(q.get('day') ?? 1));
   if (q.has('go')) game.begin();
   if (q.has('left')) game.left = +q.get('left')!;
 }
-if (!q.has('manual')) {
-  let last = performance.now();
-  const loop = (t: number) => {
-    game.update(Math.min(0.05, (t - last) / 1000));
-    last = t;
-    game.draw();
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-}
-(window as unknown as { __ready: boolean }).__ready = true;
+
+start().catch((e: unknown) => {
+  console.error(e);
+  wait.classList.add('stuck');
+  wait.querySelector('span')!.textContent = /webgl/i.test(String(e))
+    ? 'Runner draws with WebGL 2, which is missing or switched off in this browser. Try another browser, or turn on hardware acceleration.'
+    : 'Part of the game did not arrive. Check your connection, then reload the page.';
+});
