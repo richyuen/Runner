@@ -1,0 +1,717 @@
+import * as THREE from 'three';
+import { clamp, easeIn, easeInOut, easeOut, lerp, Rng, smooth, TAU } from '../core/math';
+import { InkMaterial } from '../render/InkMaterial';
+import { CAST_LAYER, FX, SUN_SPAN } from '../render/Pipeline';
+import { U } from '../render/uniforms';
+import { titleScenery } from '../world/scenery';
+import type { Game, Script } from './Game';
+import type { ZoneId } from './zones';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const FORWARD = V(0, 0, -1);
+/** Where her mouth is, relative to the head bone, when she faces the camera. */
+const MOUTH = { y: 0.008, z: 0.165 };
+
+interface Lead {
+  until: number;
+  /** Relative to the runner; right, up, behind. */
+  pos: [number, number, number];
+  to?: [number, number, number];
+  look: [number, number, number];
+  fov: number;
+  roll?: number;
+}
+
+/** Quick angles over the clear run-in of each zone, before the camera drops in behind her. */
+const LEADS: Partial<Record<ZoneId, Lead[]>> = {
+  street: [
+    { until: 0.34, pos: [0.7, 0.45, -3.6], to: [0.5, 0.5, -2.4], look: [0, 1.15, 0], fov: 62, roll: 0.12 },
+    { until: 0.66, pos: [3.4, 0.9, -0.8], to: [3.0, 0.9, 0.4], look: [0, 0.95, -0.5], fov: 58 },
+  ],
+  bike: [
+    { until: 0.3, pos: [-0.95, 0.42, -1.3], look: [0, 0.42, -0.3], fov: 52, roll: -0.1 },
+    { until: 0.66, pos: [0.9, 0.7, -2.7], to: [0.7, 0.9, -2.1], look: [0, 1.05, 0], fov: 60, roll: 0.1 },
+  ],
+  bus: [{ until: 0.36, pos: [0.35, 1.3, -2.6], to: [0.2, 1.35, -1.8], look: [0, 1.25, 0], fov: 66, roll: -0.12 }],
+  station: [{ until: 0.34, pos: [2.9, 0.7, -1.2], to: [2.7, 0.8, 0.2], look: [0, 1.0, -0.6], fov: 60, roll: 0.06 }],
+  train: [{ until: 0.38, pos: [-0.4, 1.25, -2.7], to: [-0.2, 1.4, -1.7], look: [0, 1.3, 0], fov: 68, roll: 0.14 }],
+  office: [
+    { until: 0.3, pos: [0.5, 0.5, -3.0], to: [0.4, 0.7, -2.2], look: [0, 1.1, 0], fov: 64, roll: -0.1 },
+    { until: 0.58, pos: [-3.0, 1.1, -0.6], to: [-2.8, 1.1, 0.4], look: [0, 1.0, -0.4], fov: 58 },
+  ],
+};
+
+/** The smash cuts between zones, each a little film of under two seconds. Any key skips. */
+export class Cuts {
+  readonly set = new THREE.Group();
+  private solid: InkMaterial[] = [];
+  private pos = V();
+  private look = V();
+
+  constructor(private g: Game) {}
+
+  // ---------------------------------------------------------------- stagecraft
+
+  private prop(name: string, seed = 0.31, dark = 0, parent: THREE.Object3D = this.set) {
+    const mat = new InkMaterial();
+    mat.uniforms.uInst!.value = new THREE.Vector4(seed, 0, dark, 0);
+    this.solid.push(mat);
+    const m = new THREE.Mesh(this.g.assets.get(name), mat);
+    m.layers.enable(CAST_LAYER);
+    m.frustumCulled = false;
+    parent.add(m);
+    return m;
+  }
+
+  private strike() {
+    this.set.clear();
+    for (const m of this.solid) {
+      m.dispose();
+      m.shadow.dispose();
+    }
+    this.solid.length = 0;
+  }
+
+  /** Clear the floor for a staged scene. `span` is how much of it the sun's shadows need to cover. */
+  private stage(look: Parameters<Game['look']>[0], span = SUN_SPAN) {
+    const g = this.g;
+    g.fresh = true;
+    FX.span = span;
+    g.state = 'cut';
+    g.skip = false;
+    g.staged = true;
+    g.stage.root.visible = g.outside.root.visible = false;
+    g.sky.set('clear', false);
+    g.bits.clear();
+    this.strike();
+    g.look(look);
+    U.uBend.value.set(0, 0, 8, 0);
+    U.uSway.value.set(0, 0, 0);
+    g.drift.set(0, 0, 0);
+    g.hero.root.visible = g.hero.scarf.mesh.visible = false;
+    g.hero.root.rotation.set(0, 0, 0);
+    g.hero.body.rotation.set(0, 0, 0);
+    g.hero.smear.value.set(0, 0, 0);
+    g.bike.root.visible = false;
+    FX.shutter = 1 / 72;
+    g.aim(0, 0, 0);
+  }
+
+  private cast(clip: Parameters<Game['hero']['play']>[0], x: number, y: number, z: number, ry = 0) {
+    const h = this.g.hero;
+    h.root.visible = h.scarf.mesh.visible = true;
+    h.root.position.set(x, y, z);
+    h.root.rotation.set(0, ry, 0);
+    h.rate = 1;
+    h.play(clip, 60, true);
+    h.snap();
+    h.update(0, V());
+  }
+
+  private cam(dt: number, px: number, py: number, pz: number, lx: number, ly: number, lz: number, fov: number, roll = 0, near?: number) {
+    this.g.rig.shot(dt, this.pos.set(px, py, pz), this.look.set(lx, ly, lz), fov, roll, near);
+  }
+
+  /** Her arm reaching from one point to another: the sleeve stretches, the hand does not. */
+  private arm(seed = 1) {
+    const root = new THREE.Group();
+    this.set.add(root);
+    const sleeve = this.prop('sleeve', seed, 0, root);
+    const hand = this.prop('hand', seed, 0, root);
+    return {
+      root,
+      hand,
+      reach(from: THREE.Vector3, to: THREE.Vector3, twist = 0) {
+        const d = to.clone().sub(from);
+        const len = Math.max(0.05, d.length() - 0.13);
+        root.position.copy(from);
+        root.quaternion.setFromUnitVectors(FORWARD, d.normalize());
+        root.rotateZ(twist);
+        // stretched thin, like chewing gum
+        const thin = clamp(1.25 / Math.sqrt(len), 0.5, 1.15);
+        sleeve.scale.set(thin, thin, len);
+        hand.position.set(0, 0, -len - 0.01);
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- run-ins
+
+  /** Overrides the chase camera for the first moments of a zone. */
+  lead(id: ZoneId, t: number, dt: number): boolean {
+    const g = this.g;
+    if (g.juice.calm) return false;
+    const list = LEADS[id];
+    const i = list?.findIndex((l) => t < l.until) ?? -1;
+    if (!list || i < 0) return false;
+    const l = list[i]!;
+    const from = i ? list[i - 1]!.until : 0;
+    const k = clamp((t - from) / (l.until - from));
+    const p = g.player;
+    const y = g.zone.ground(p.s);
+    const a = l.pos;
+    const b = l.to ?? l.pos;
+    this.cam(dt, p.x + lerp(a[0], b[0], k), y + lerp(a[1], b[1], k), -p.s + lerp(a[2], b[2], k), p.x + l.look[0], y + l.look[1], -p.s + l.look[2], l.fov, l.roll ?? 0);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- title
+
+  *title(): Script {
+    const g = this.g;
+    this.stage('title');
+    g.state = 'title';
+    g.stage.clear();
+    titleScenery(g.stage, new Rng(3));
+    g.stage.build();
+    g.stage.root.visible = true;
+    const word = this.prop('title', 0.99);
+    word.position.set(0, 14, -150);
+    g.hud.title(true, g.best);
+    g.audio.section('title');
+    let t = 0;
+    for (;;) {
+      const dt = yield;
+      t += dt;
+      const sway = Math.sin(t * 0.23);
+      // held upright, a phone only has room for smaller letters
+      word.scale.setScalar(4.3 * clamp(g.rig.aspect / 1.6, 0.44, 1));
+      this.cam(dt, sway * 14, 46 + Math.sin(t * 0.31) * 3, 8, sway * 3, 25, -150, 50, sway * 0.025);
+      g.drift.set(Math.cos(t * 0.23) * 2, 0, 0);
+      g.aim(0, 0, -100);
+      g.stage.update(60, 160, 480);
+    }
+  }
+
+  // ---------------------------------------------------------------- morning: alarm, face, stairs, door
+
+  *morning(): Script {
+    const g = this.g;
+    g.hud.title(false, g.best);
+    const quick = g.day > 1;
+    yield* this.alarm(quick ? 0.62 : 0.95);
+    if (!g.skip) yield* this.face();
+    if (!g.skip) yield* this.stairwell(quick ? 0.95 : 1.3);
+    if (!g.skip) yield* this.door();
+    this.strike();
+    g.hero.root.visible = g.hero.scarf.mesh.visible = true;
+    g.hero.root.rotation.set(0, 0, 0);
+  }
+
+  private *alarm(ring: number): Script {
+    const g = this.g;
+    this.stage('bedroom', 1.1);
+    g.audio.section('wake');
+    this.prop('nightstand', 0.2);
+    const clock = new THREE.Group();
+    this.set.add(clock);
+    this.prop('alarm_body', 0.2, 0, clock);
+    const bells = this.prop('alarm_bells', 0.2, 0, clock);
+    const hammer = this.prop('alarm_hammer', 0.2, 0, clock);
+    hammer.position.set(0, 0.222, 0);
+    const hands = (['hand_hour', 'hand_min', 'hand_sec'] as const).map((n, i) => {
+      const h = this.prop(n, 0.2, 0, clock);
+      h.position.set(0, 0.12, 0.056 + i * 0.002);
+      return h;
+    });
+    // 8:59 and thirty seconds
+    hands[0]!.rotation.z = (-TAU * 8.99) / 12;
+    hands[1]!.rotation.z = (-TAU * 59.5) / 60;
+    const arm = this.arm();
+    const from = V(0.62, 0.62, 0.34);
+    const hit = V(0.02, 0.205, 0.0);
+    arm.root.visible = false;
+    g.hud.clock(g.left, false);
+    g.hud.slam('起', 'UP', 0.5);
+    g.sfx('bell', 1);
+    g.aim(0, 0, 0);
+    let t = 0;
+    const end = ring + 0.17;
+    while (t < end && !g.skip) {
+      const dt = yield;
+      t += dt;
+      hands[2]!.rotation.z = (-TAU * (28 + Math.floor(t * 4))) / 60;
+      const buzz = t < ring ? 1 : 0;
+      const j = Math.floor(t * 34);
+      clock.position.set(Math.sin(j * 2.3) * 0.006 * buzz, Math.abs(Math.sin(j * 3.1)) * 0.007 * buzz, 0);
+      clock.rotation.z = Math.sin(j * 1.9) * 0.06 * buzz;
+      bells.position.x = Math.sin(j * 4.1) * 0.003 * buzz;
+      hammer.rotation.z = Math.sin(t * 95) * 0.75 * buzz;
+      if (buzz) g.juice.trauma = 0.62;
+      const push = easeIn(t / end, 2);
+      this.cam(dt, 0.05 - push * 0.03, 0.17 + 0.02 * push, lerp(0.56, 0.36, push), 0, 0.13, 0, 46, Math.sin(j * 1.3) * 0.02 * buzz + 0.05);
+      const k = clamp((t - ring + 0.075) / 0.075);
+      if (k > 0) {
+        arm.root.visible = true;
+        arm.reach(from, from.clone().lerp(hit, easeIn(k, 2)), 0.6);
+        if (k >= 1 && clock.scale.y === 1) {
+          clock.scale.set(1.16, 0.66, 1.16);
+          g.sfx('slam');
+          g.juice.shake(1);
+          g.juice.burst(0.9, 5);
+        }
+      }
+    }
+  }
+
+  private *face(): Script {
+    const g = this.g;
+    this.stage('bedroom', 1.6);
+    this.cast('idle', 0, 0, 0, Math.PI);
+    // teeth, hat and rucksack, all at once
+    const brush = this.prop('brush', 0.99);
+    const mouth = V();
+    g.sfx('cut');
+    g.juice.burst(0.75, 2.2);
+    let t = 0;
+    while (t < 0.42 && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const k = easeOut(t / 0.42, 4);
+      g.hero.root.position.y = Math.sin(Math.floor(t * 40) * 2.1) * 0.008;
+      g.hero.update(dt, V(0, 0, -1));
+      g.hero.head.getWorldPosition(mouth);
+      const scrub = Math.sin(t * 62) * 0.016;
+      brush.position.set(mouth.x + 0.085 + scrub, mouth.y + MOUTH.y, mouth.z + MOUTH.z);
+      brush.rotation.set(0, Math.PI * 0.34, 0.1);
+      this.cam(dt, 0.12, 1.46, lerp(1.9, 0.92, k), 0, 1.47, 0, lerp(62, 36, k), 0.14 - k * 0.06);
+      g.drift.set(0, 0, -10 * (1 - k));
+    }
+  }
+
+  private *stairwell(dur: number): Script {
+    const g = this.g;
+    this.stage('stairwell', 7);
+    const H = 2.8;
+    const N = 8;
+    for (let i = 0; i < N; i++) this.prop('stairwell', i * 0.13).position.y = -H * (i + 1);
+    this.cast('run', 0, 0, 0);
+    g.sfx('whoosh');
+    const C = 1.05 + 1.35 / 2;
+    /** Position after climbing `a` sides of the square, in three's axes. */
+    const at = (a: number, out: THREE.Vector3) => {
+      const side = Math.floor(a);
+      const f = a - side;
+      const along = lerp(-C, C, f);
+      const rise = (H / 4) * (side + clamp((along + 1.05) / 2.1));
+      const ang = side * (Math.PI / 2);
+      const x = C * Math.cos(ang) - along * Math.sin(ang);
+      const y = C * Math.sin(ang) + along * Math.cos(ang);
+      return out.set(x, rise - H * N, -y);
+    };
+    const p = V();
+    const q = V();
+    let t = 0;
+    let flight = -1;
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const k = t / dur;
+      const a = 4 * N - 1.2 - 13 * k - 1.6 * k * k;
+      at(a, p);
+      at(a - 0.08, q);
+      const h = g.hero;
+      const ry = Math.atan2(-(q.x - p.x), -(q.z - p.z));
+      h.root.position.copy(p);
+      h.root.rotation.y = ry;
+      h.body.rotation.z = 0.3;
+      h.rate = 1.9;
+      const dir = q.sub(p).normalize();
+      h.smear.value.copy(dir).multiplyScalar(-0.42);
+      h.update(dt, dir.clone().multiplyScalar(-16));
+      // the near plane slices off the flights between the camera and her
+      const up = 5.1 - k * 0.5;
+      this.cam(dt, p.x * 0.52, p.y + up, p.z * 0.52, p.x * 0.56, p.y - 4, p.z * 0.56 - 0.02, 66, a * 0.72 + 0.4, up - 2.2);
+      g.drift.set(-dir.z * 5, -9, dir.x * 5);
+      g.aim(0, p.y, 0);
+      if (Math.floor(a) !== flight) {
+        flight = Math.floor(a);
+        g.sfx('land', 0.55, 1.1 + 0.2 * (flight % 3));
+        g.juice.shake(0.16);
+        g.bits.dust(p.x, p.y, p.z, 4, 1);
+      }
+    }
+  }
+
+  private *door(): Script {
+    const g = this.g;
+    this.stage('street');
+    g.look('street', true);
+    this.prop('doorframe', 0.4);
+    const leaf = this.prop('doorleaf', 0.4);
+    leaf.position.set(-1.02, 0, 0.02);
+    this.cast('jump', 0, 0, 1.6);
+    g.hero.root.visible = g.hero.scarf.mesh.visible = false;
+    g.aim(0, 0, -4);
+    let t = 0;
+    let open = false;
+    const dur = 0.5;
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const k = clamp((t - 0.07) / 0.1);
+      leaf.rotation.y = easeOut(k, 3) * 2.05 + Math.sin(t * 40) * 0.06 * (1 - k);
+      if (k > 0 && !open) {
+        open = true;
+        g.sfx('door');
+        g.juice.shake(0.9);
+        g.juice.burst(0.5, 6);
+        g.bits.dust(0, 0.1, -0.6, 16, 2.4);
+        g.hero.root.visible = g.hero.scarf.mesh.visible = true;
+        g.hero.rate = 0.6 / 0.42;
+      }
+      const j = clamp((t - 0.09) / 0.42);
+      const h = g.hero;
+      h.root.position.set(lerp(0, -0.35, j), 0.14 + 2.3 * j * (1 - j * 0.86), lerp(1.1, -3.3, j));
+      h.smear.value.set(0, -0.05, 0.5);
+      if (open) h.update(dt, V(0, 0, 14));
+      this.cam(dt, 0.7, 0.45, -4.6, -0.05, lerp(1.1, 1.35, j), 0, 60, 0.1);
+      g.drift.set(0, 0, 6);
+    }
+  }
+
+  // ---------------------------------------------------------------- between zones
+
+  *before(id: ZoneId): Script {
+    const g = this.g;
+    if (id === 'bus') yield* this.leap();
+    else if (id === 'office') {
+      yield* this.crowd();
+      if (!g.skip) yield* this.climb();
+    } else if (id === 'bike') {
+      g.juice.whipBy(0.06);
+      g.sfx('crank');
+    } else if (id === 'station') {
+      g.juice.flash(0.9, 6);
+      g.sfx('door');
+    } else if (id === 'train') yield* this.shut();
+    if (id !== 'street') g.sfx('cut');
+    this.strike();
+    g.hero.root.visible = g.hero.scarf.mesh.visible = true;
+    g.hero.root.rotation.set(0, 0, 0);
+    g.hero.body.rotation.set(0, 0, 0);
+    g.staged = false;
+  }
+
+  /** Off the bike and in through the bus doors, seen side-on, in the longest half second of the day. */
+  private *leap(): Script {
+    const g = this.g;
+    g.state = 'cut';
+    g.skip = false;
+    g.staged = g.fresh = true;
+    g.audio.gap(0.42);
+    g.sfx('whoosh', 1, 0.8);
+    g.bits.clear();
+    this.strike();
+    U.uGlow.value = 1;
+    // the zone's own street is still standing; only the bus is new
+    for (const v of g.vehicles) v.hidden = true;
+    const bus = new THREE.Group();
+    this.set.add(bus);
+    this.prop('bus', 0.5, 0, bus);
+    const doorZ = -1.65;
+    this.prop('busdoor', 0.5, 0, bus).position.set(1.29, 0, doorZ);
+    const bike = new THREE.Group();
+    this.set.add(bike);
+    for (const [n, x, y, z] of [['hbike_frame', 0, 0, 0], ['hbike_front', 0, 0, 0], ['hbike_wheel', 0, 0.34, 0.52], ['hbike_wheel', 0, 0.34, -0.6]] as const) this.prop(n, 1, 0, bike).position.set(x, y, z);
+    g.bike.root.visible = false;
+    this.cast('jump', 0, 0, 0);
+    g.hero.rate = 0.5;
+    const cx = -1.2;
+    const dur = 1.0;
+    let t = 0;
+    let s = g.player.s;
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const k = t / dur;
+      s += 17 * dt;
+      const z = -s;
+      bus.position.set(cx, 0, z);
+      // quick, then hanging in the air, then quick
+      const j = clamp(k + 0.125 * Math.sin(k * TAU));
+      const h = g.hero;
+      h.root.position.set(lerp(1.35, cx + 1.3, easeIn(j, 2.4)), lerp(0.7, 0.42, j) + 0.8 * Math.sin(Math.PI * Math.min(1, j * 1.04)), z + lerp(4.9, doorZ, j));
+      h.root.rotation.y = lerp(0, 0.95, easeIn(j, 2));
+      h.body.rotation.x = lerp(0.16, -0.3, j);
+      h.smear.value.set(0.1, -0.08, 0.2 + 0.5 * Math.abs(j - 0.5));
+      h.update(dt, V(0.5, 0, 17));
+      bike.position.set(1.8 + k * 0.4, 0.35 * Math.abs(Math.sin(k * 5)), z + 5.6 + k * 4.2);
+      bike.rotation.set(-k * 2.6, 0.2 + k * 1.3, k * 1.5);
+      this.cam(dt, lerp(4.3, 3.5, j), lerp(0.8, 1.3, j), z + lerp(3.3, -0.4, j), cx + 1.3, lerp(1.9, 1.4, j), z + lerp(2.6, -1.35, j), lerp(76, 58, easeIn(j, 2)), 0.07 - j * 0.14);
+      g.drift.set(0, 0, -30);
+      g.aim(0, 0, z - 4);
+      g.stage.update(s, 40, 60);
+    }
+    g.juice.burst(1, 5);
+    g.juice.flash(0.9, 7);
+    g.juice.shake(0.7);
+    g.sfx('door', 1, 0.8);
+  }
+
+  /** The doors are closing. The doors are always closing. */
+  private *shut(): Script {
+    const g = this.g;
+    this.stage('station', 9);
+    this.prop('mdoor_frame', 0.1);
+    const L = this.prop('mdoor_leaf', 0.1);
+    const R = this.prop('mdoor_leaf', 0.1);
+    L.rotation.y = Math.PI;
+    // the platform she is leaving, turned to face the doors
+    for (const x of [-12, 0, 12]) {
+      const hall = this.prop('platform', 0.2);
+      hall.rotation.y = -Math.PI / 2;
+      hall.position.set(x, 0, 4.8);
+    }
+    const rng = new Rng(g.day * 31 + 5);
+    for (const [n, x, z] of [['p2', -1.5, 3.4], ['p6', 1.9, 4.6], ['p1', -3.1, 6.2], ['p8', 0.9, 8.6], ['p5', 3.4, 7.4]] as const) {
+      const m = this.prop(n, rng.next(), 0.3);
+      m.position.set(x, 0, z);
+      m.rotation.y = rng.range(-0.6, 0.6);
+    }
+    // and the people already in there, keeping their elbows in
+    for (const [n, x, z, ry] of [['p4', -2.0, -0.95, 0.5], ['p7', 2.15, -0.9, -0.4]] as const) {
+      const m = this.prop(n, rng.next(), 0.35);
+      m.position.set(x, 0, z);
+      m.rotation.y = ry;
+    }
+    this.cast('jump', 0, 0, 3);
+    g.hero.rate = 1.15;
+    g.audio.gap(0.3);
+    g.sfx('gate');
+    let t = 0;
+    const dur = 0.56;
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const k = t / dur;
+      const gap = lerp(0.8, 0.1, easeIn(k, 2.1));
+      R.position.set(gap, 0, 0);
+      L.position.set(-gap, 0, -0.065);
+      const h = g.hero;
+      h.root.position.set(0.05, 0.25 + 0.42 * Math.sin(k * 3), lerp(4.6, -1.1, easeInOut(k * 0.96 + 0.04)));
+      // turn sideways and hope
+      h.root.rotation.y = Math.PI + lerp(0, 0.95, smooth(0.25, 0.7, k));
+      h.body.rotation.x = lerp(0.1, -0.25, k);
+      h.smear.value.set(0, 0, 0.5);
+      h.update(dt, V(0, 0, 16));
+      this.cam(dt, lerp(0.6, 0.3, k), 1.15, lerp(-3.3, -2.9, k), 0, 1.16, 0, 52, -0.1 + k * 0.05);
+      g.drift.set(0, 0, 5);
+    }
+    g.juice.shake(0.8);
+    g.juice.burst(0.8, 6);
+    g.sfx('slam', 0.9, 0.7);
+  }
+
+  /** A wall of black coats, and then it opens. */
+  private *crowd(): Script {
+    const g = this.g;
+    this.stage('train');
+    U.uHorizon.value.set(0.96, 0.93, 0.86);
+    U.uZenith.value.set(0.96, 0.93, 0.86);
+    U.uSunGlow.value.set(1, 0.97, 0.9);
+    const folk: { m: THREE.Mesh; x: number; z: number }[] = [];
+    const rng = new Rng(g.day * 17 + 4);
+    const names = ['p1', 'p2', 'p3', 'p5', 'p6', 'p8'];
+    for (let r = 0; r < 3; r++)
+      for (let i = 0; i < 15; i++) {
+        const m = this.prop(rng.pick(names), rng.next(), 0.93);
+        const x = (i - 7) * 0.5 + (r % 2) * 0.25 + rng.range(-0.08, 0.08);
+        m.position.set(x, 0, -r * 0.55);
+        m.rotation.y = rng.range(-0.5, 0.5) + (rng.chance(0.4) ? Math.PI : 0);
+        folk.push({ m, x, z: -r * 0.55 });
+      }
+    this.cast('run', 0, 0, -9, Math.PI);
+    g.audio.gap(0.34);
+    let t = 0;
+    let burst = false;
+    const dur = 0.72;
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const k = clamp((t - 0.3) / 0.34);
+      const e = easeOut(k, 3);
+      for (const f of folk) {
+        const side = f.x >= 0 ? 1 : -1;
+        f.m.position.x = f.x + side * e * Math.max(0.5, 1.75 - Math.abs(f.x) * 0.32);
+        f.m.rotation.z = -side * e * 0.5;
+      }
+      if (k > 0 && !burst) {
+        burst = true;
+        g.juice.burst(1, 2.6);
+        g.juice.shake(0.7);
+        g.sfx('crash', 0.7, 1.3);
+      }
+      const h = g.hero;
+      h.rate = 1.7;
+      h.root.position.z = lerp(-8, 0.9, easeIn(clamp((t - 0.12) / 0.6), 1.6));
+      h.smear.value.set(0, 0, -0.5);
+      h.update(dt, V(0, 0, -15));
+      this.cam(dt, 0, 1.2, 2.75 - t * 0.35, 0, 1.22, 0, 60, 0.05);
+      g.drift.set(0, 0, -7);
+    }
+  }
+
+  /** Up and out of the ground, with her shadow a step behind. */
+  private *climb(): Script {
+    const g = this.g;
+    this.stage('street', 14);
+    U.uSunDir.value.set(0.25, 0.42, -0.85).normalize();
+    for (let i = 0; i < 3; i++) {
+      const st = this.prop('stairs', 0.2 + i * 0.2);
+      st.rotation.y = Math.PI;
+      st.position.set(0, 4.8 * i, -10 * i);
+    }
+    this.cast('run', 0, -4.8, 10);
+    // the steps rise under the camera too: about half a metre for every metre ahead of her
+    const shots = [
+      { until: 0.36, p: [-0.9, 0.2, 2.9], l: [0, 1.5, -2], f: 76, r: -0.14 },
+      { until: 0.68, p: [1.7, 3.7, -4.0], l: [0, 0.95, 0.2], f: 50, r: 0.12 },
+      { until: 0.98, p: [2.3, 1.25, -0.4], l: [0, 1.25, -0.5], f: 62, r: -0.1 },
+    ];
+    let t = 0;
+    let shot = 0;
+    let wiped = false;
+    g.sfx('whoosh', 0.9);
+    while (t < 0.98 && !g.skip) {
+      const dt = yield;
+      t += dt;
+      if (t > 0.27 && !wiped) {
+        wiped = true;
+        g.juice.wipe(1, 0.2, () => (shot = 1));
+        g.sfx('whoosh', 0.9, 1.15);
+      }
+      if (t > shots[1]!.until && shot === 1) {
+        shot = 2;
+        g.sfx('whoosh', 0.9, 1.3);
+      }
+      const d = 1.5 + t * 15;
+      const z = 10 - d;
+      const y = -4.8 + (4.8 / 10) * d;
+      const h = g.hero;
+      h.rate = 1.7;
+      h.root.position.set(Math.sin(t * 3) * 0.3, y + 0.1, z);
+      h.body.rotation.x = -0.12;
+      h.smear.value.set(0, -0.18, 0.4);
+      h.update(dt, V(0, -5, 15));
+      const c = shots[shot]!;
+      const x = h.root.position.x;
+      this.cam(dt, x + c.p[0]!, y + c.p[1]!, z + c.p[2]!, x + c.l[0]!, y + c.l[1]!, z + c.l[2]!, c.f, c.r);
+      g.drift.set(0, 5, -15);
+      g.aim(0, y, z);
+    }
+    g.juice.flash(1, 6);
+  }
+
+  // ---------------------------------------------------------------- nine o'clock
+
+  *punch(): Script {
+    const g = this.g;
+    const spare = Math.max(0, g.left);
+    this.stage('clockin', 2);
+    this.prop('punch', 0.4);
+    const arm = this.arm();
+    const card = this.prop('card', 1, 0, arm.root);
+    card.rotation.set(-Math.PI / 2, 0, 0);
+    // across the whole width of the wall, from somewhere that is not in the picture
+    const from = V(-3.6, -0.75, 0.75);
+    const back = V(-2.3, -0.42, 0.5);
+    const slot = V(-0.02, -0.055, 0.15);
+    g.audio.gap(0.3);
+    g.sfx('whoosh', 1, 0.7);
+    g.hud.clock(spare, false);
+    let t = 0;
+    let done = false;
+    while (t < 0.62) {
+      const dt = yield;
+      t += dt;
+      const k = clamp((t - 0.06) / 0.26);
+      const e = easeIn(k, 3);
+      const wob = Math.sin(t * 60) * 0.03 * (1 - k);
+      const tip = back.clone().lerp(slot, e);
+      tip.y += Math.sin(e * Math.PI) * 0.16 + wob;
+      arm.reach(from, tip, -0.9);
+      card.position.copy(arm.hand.position).add(V(0, 0, -0.2));
+      if (k >= 1 && !done) {
+        done = true;
+        g.sfx('beep');
+        g.sfx('stamp');
+        g.juice.shake(0.9);
+        g.juice.burst(0.8, 4);
+        g.juice.hitstop(0.06);
+      }
+      this.cam(dt, lerp(-0.45, 0.16, e), lerp(0.16, 0.08, e), lerp(2.5, 1.35, e), lerp(-0.5, -0.07, e), 0.02, 0, 50, 0.09);
+      g.drift.set(12 * (1 - k) * k, 0, -8 * (1 - k));
+    }
+    const bonus = Math.round(spare * 100) * g.day;
+    g.scoreV += bonus;
+    g.saveBest();
+    g.hud.onTime(g.day, spare, bonus);
+    g.skip = false;
+    t = 0;
+    while (t < 1.5 && !g.skip) {
+      const dt = yield;
+      t += dt;
+      this.cam(dt, 0.16 - t * 0.02, 0.08, 1.35 - t * 0.05, -0.07, 0.02, 0, 50, 0.09);
+      g.drift.set(0, 0, 0);
+    }
+    g.hud.clear();
+  }
+
+  // ---------------------------------------------------------------- late
+
+  *late(): Script {
+    const g = this.g;
+    const p = g.player;
+    const h = g.hero;
+    g.left = 0;
+    g.lateFor = 0;
+    g.hud.clock(0, false);
+    g.hud.hint(null);
+    const better = g.saveBest();
+    g.audio.section('late');
+    g.sfx('late');
+    g.juice.slowmo(0.22, 0.7, 2);
+    g.juice.burst(0.8, 1.6);
+    g.staged = true;
+    const y0 = g.zone.ground(p.s);
+    const riding = g.zone.id === 'bike';
+    h.play('fall', 14, true);
+    h.rate = 0.9;
+    const z0 = -p.s;
+    const x0 = p.x;
+    let v = p.speed;
+    let shown = false;
+    const start = g.rig.cam.position.clone();
+    const wall = g.scatter();
+    for (;;) {
+      const dt = yield;
+      g.lateFor += dt;
+      const t = g.lateFor;
+      v *= Math.exp(-2.6 * g.gdt);
+      p.s = Math.min(p.s + v * g.gdt, wall);
+      if (p.s >= wall) v = 0;
+      g.tumble(g.gdt);
+      p.y = Math.max(0, p.y - g.gdt * 4);
+      h.root.position.set(x0, g.zone.ground(p.s) + p.y, -p.s);
+      h.body.rotation.x *= Math.exp(-6 * dt);
+      h.body.rotation.z = riding ? Math.min(1.2, h.body.rotation.z + dt * 2) : h.body.rotation.z * Math.exp(-6 * dt);
+      h.smear.value.multiplyScalar(Math.exp(-5 * dt));
+      h.update(g.gdt, V(0, 0, v));
+      if (t < 0.7 && Math.random() < 0.5) g.bits.dust(x0, y0, -p.s, 1, 1, v);
+      g.stage.update(p.s, 14, g.zone.ahead);
+      U.uBend.value.w = -p.s;
+      const k = easeInOut(clamp(t / 1.5));
+      const hy = g.zone.ground(p.s);
+      this.cam(dt, lerp(start.x, x0 + 0.9, k), lerp(start.y, hy + Math.min(g.zone.limitY, 2.05), k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
+      g.drift.set(0, 0, -v * 0.5);
+      g.juice.late = smooth(0, 1.2, t) * 0.82;
+      if (t > 0.45 && !shown) {
+        shown = true;
+        g.sfx('stamp');
+        g.juice.shake(0.8);
+        g.hud.late({ day: g.day, dist: g.dist, score: g.scoreV, best: g.best, better, zone: g.zone.word });
+      }
+    }
+  }
+}

@@ -23,8 +23,11 @@ export interface Placed {
   i: number;
 }
 
-/** Metres from the back of the window that still cast shadows. */
-const SHADOW_REACH = 92;
+/** Metres ahead that still cast shadows. */
+const SHADOW_REACH = 72;
+
+/** Where each family of props drops to its decimated version, in metres ahead. */
+const split = (prop: string) => (/^(p\d|sit|walk)/.test(prop) ? 15 : /^(bike_row|pod)/.test(prop) ? 20 : /^tree/.test(prop) ? 40 : 62);
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -45,28 +48,52 @@ export class Track {
   private hi = -1;
   private dirty = true;
   private cap = 0;
+  /** Decimated copy for everything past `split` metres, and for all shadows. */
+  private far: THREE.InstancedMesh | null = null;
+  private caster: THREE.InstancedMesh | null = null;
+  private mid = -1;
 
-  constructor(readonly name: string, private geo: THREE.BufferGeometry, private mat: InkMaterial, private cast: boolean, readonly dynamic: boolean) {
+  constructor(readonly name: string, private geo: THREE.BufferGeometry, private mat: InkMaterial, private cast: boolean, readonly dynamic: boolean, private lo_: THREE.BufferGeometry | null, private split: number) {
     this.mesh = this.alloc(16);
   }
 
   private alloc(n: number) {
     this.cap = n;
-    const geo = this.geo.clone();
-    geo.setAttribute('aInst', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
-    const m = new THREE.InstancedMesh(geo, this.mat, n);
-    m.frustumCulled = false;
-    m.count = 0;
-    m.matrixAutoUpdate = false;
-    if (this.cast) m.layers.enable(CAST_LAYER);
+    const make = (src: THREE.BufferGeometry) => {
+      const geo = src.clone();
+      geo.setAttribute('aInst', new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4));
+      const m = new THREE.InstancedMesh(geo, this.mat, n);
+      m.frustumCulled = false;
+      m.count = 0;
+      m.matrixAutoUpdate = false;
+      return m;
+    };
+    const m = make(this.geo);
+    if (this.lo_ && !this.dynamic) {
+      this.far = make(this.lo_);
+      if (this.cast) {
+        // shares the near mesh's instances, but is only ever seen by the sun
+        const c = (this.caster = make(this.lo_));
+        c.instanceMatrix = m.instanceMatrix;
+        c.geometry.setAttribute('aInst', m.geometry.attributes.aInst!);
+        c.layers.set(CAST_LAYER);
+      }
+    } else if (this.cast) m.layers.enable(CAST_LAYER);
     return m;
   }
 
   clear() {
     this.items.length = 0;
-    this.mesh.count = 0;
+    for (const m of this.meshes) {
+      m.count = 0;
+      m.visible = false;
+    }
     this.lo = this.hi = -1;
     this.dirty = true;
+  }
+
+  private get meshes() {
+    return [this.mesh, this.far, this.caster].filter((m) => m !== null);
   }
 
   write(p: Placed) {
@@ -84,9 +111,11 @@ export class Track {
     const n = this.items.length;
     this.items.sort((a, b) => a.s - b.s);
     if (n > this.cap) {
-      this.mesh.removeFromParent();
-      this.mesh.geometry.dispose();
-      this.mesh.dispose();
+      for (const m of this.meshes) {
+        m.removeFromParent();
+        m.geometry.dispose();
+        m.dispose();
+      }
       this.mesh = this.alloc(Math.ceil(n * 1.4));
     }
     if (this.mats.length < n * 16) {
@@ -97,11 +126,11 @@ export class Track {
       p.i = i;
       this.write(p);
     });
-    if (n && !this.mesh.parent) parent.add(this.mesh);
-    this.lo = this.hi = -1;
+    if (n && !this.mesh.parent) parent.add(...this.meshes);
+    this.lo = this.hi = this.mid = -1;
   }
 
-  update(from: number, to: number) {
+  update(from: number, to: number, eye: number) {
     const it = this.items;
     if (!it.length) return;
     const M = this.mesh.instanceMatrix.array as Float32Array;
@@ -122,22 +151,36 @@ export class Track {
       let hi = it.length;
       while (lo < hi && it[lo]!.s < from) lo++;
       while (hi > lo && it[hi - 1]!.s > to) hi--;
-      if (lo === this.lo && hi === this.hi && !this.dirty) return;
+      let mid = hi;
+      if (this.far) while (mid > lo && it[mid - 1]!.s > eye + this.split) mid--;
+      if (lo === this.lo && hi === this.hi && mid === this.mid && !this.dirty) return;
       this.lo = lo;
       this.hi = hi;
+      this.mid = mid;
       M.set(this.mats.subarray(lo * 16, hi * 16));
       A.set(this.insts.subarray(lo * 4, hi * 4));
-      this.mesh.count = hi - lo;
-      this.mesh.visible = hi > lo;
+      this.mesh.count = mid - lo;
+      this.mesh.visible = mid > lo;
+      if (this.far) {
+        (this.far.instanceMatrix.array as Float32Array).set(this.mats.subarray(mid * 16, hi * 16));
+        (this.far.geometry.attributes.aInst!.array as Float32Array).set(this.insts.subarray(mid * 4, hi * 4));
+        this.far.count = hi - mid;
+        this.far.visible = hi > mid;
+        this.far.instanceMatrix.needsUpdate = true;
+        this.far.geometry.attributes.aInst!.needsUpdate = true;
+      }
     }
     this.dirty = false;
     // how many of these are close enough to matter to the sun's depth pass
     let near = this.mesh.count;
     if (!this.dynamic) {
       near = 0;
-      while (near < this.mesh.count && it[this.lo + near]!.s < from + SHADOW_REACH) near++;
+      while (this.lo + near < this.hi && it[this.lo + near]!.s < eye + SHADOW_REACH) near++;
     }
-    this.mesh.userData.near = near;
+    if (this.caster) {
+      this.caster.count = near;
+      this.caster.visible = near > 0;
+    } else this.mesh.userData.near = Math.min(near, this.mesh.count);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.geometry.attributes.aInst!.needsUpdate = true;
   }
@@ -160,7 +203,8 @@ export class Stage {
   private mats: Record<MatKind, InkMaterial>;
   private seed = 1;
 
-  constructor(private assets: Assets) {
+  /** `casts` picks which props throw shadows. */
+  constructor(private assets: Assets, private casts: (prop: string) => boolean = () => true) {
     this.mats = {
       solid: new InkMaterial(),
       crowd: new InkMaterial({ crowd: true }),
@@ -184,7 +228,8 @@ export class Stage {
     const key = `${prop}|${kind}|${dynamic ? 'd' : 's'}`;
     let t = this.tracks.get(key);
     if (!t) {
-      t = new Track(prop, this.assets.get(prop), this.mats[kind], kind !== 'ground', dynamic);
+      const lo = `${prop}_lo`;
+      t = new Track(prop, this.assets.get(prop), this.mats[kind], kind !== 'ground' && this.casts(prop), dynamic, this.assets.has(lo) ? this.assets.get(lo) : null, split(prop));
       this.tracks.set(key, t);
     }
     const p: Placed = {
@@ -200,6 +245,6 @@ export class Stage {
   }
 
   update(s: number, behind = 14, ahead = 190) {
-    for (const t of this.tracks.values()) t.update(s - behind, s + ahead);
+    for (const t of this.tracks.values()) t.update(s - behind, s + ahead, s);
   }
 }

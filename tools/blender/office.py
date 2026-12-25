@@ -203,11 +203,19 @@ cooler()
 def banner():
     """The slogan. Everyone knows the slogan. Slide."""
     B = MB()
-    for x in (-1.7, 1.7):
+    W = 3.05
+    for x in (-2.9, 0, 2.9):
         B.bbox((x - .008, -.008, 1.9), (x + .008, .008, 3.0), 'ink')
-    n = 8
-    B.loft([[V(-1.75 + 3.5 * i / n, .03 * math.sin(i * 1.7) - .01, 1.22 + .05 * math.sin(math.pi * i / n) * -1), V(-1.75 + 3.5 * i / n, .03 * math.sin(i * 1.7) + .01, 1.22 - .05 * math.sin(math.pi * i / n)), V(-1.75 + 3.5 * i / n, .02 * math.sin(i * 1.1) + .01, 1.95 - .06 * math.sin(math.pi * i / n)), V(-1.75 + 3.5 * i / n, .02 * math.sin(i * 1.1) - .01, 1.95 - .06 * math.sin(math.pi * i / n))] for i in range(n + 1)], 'red')
-    B.merge(text('今天不努力', .56, .004, 'cream', Matrix.Translation((0, -.048, 1.55)) @ FACE_BACK, bold=0))
+    n = 12
+    rings = []
+    for i in range(n + 1):
+        t = i / n
+        x = -W + 2 * W * t
+        sag = .05 * math.sin(math.pi * ((t * 2) % 1.0))
+        y0, y1 = .03 * math.sin(i * 1.7), .02 * math.sin(i * 1.1)
+        rings.append([V(x, y0 - .01, 1.24 - sag), V(x, y0 + .01, 1.24 - sag), V(x, y1 + .01, 1.95 - sag), V(x, y1 - .01, 1.95 - sag)])
+    B.loft(rings, 'red')
+    B.merge(text('今天不努力工作 明天努力找工作', .43, .004, 'cream', Matrix.Translation((0, -.05, 1.58)) @ FACE_BACK, bold=0))
     return reg(B, 'banner', 50)
 
 
@@ -277,7 +285,7 @@ printer_paper()
 
 for o, t in KIT:
     print('%-12s %6d tris' % (o.name, t))
-export('office.glb', [o for o, _ in KIT])
+export('office.glb', [o for o, _ in KIT + lod(KIT, {'pod_a': .3, 'pod_b': .3})])
 
 out = arg('preview')
 if out:

@@ -1,0 +1,74 @@
+export type Action = 'left' | 'right' | 'up' | 'down' | 'start' | 'pause' | 'mute' | 'calm';
+
+const KEYS: Record<string, Action> = {
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ShiftLeft: 'down',
+  Enter: 'start', KeyR: 'start', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyC: 'calm',
+};
+const SWIPE = 22;
+
+/** Keyboard, swipe and gamepad, all reduced to one stream of discrete actions. */
+export class Input {
+  onAction: (a: Action) => void = () => {};
+  /** Called on the first real gesture, when the browser will let audio start. */
+  onGesture: () => void = () => {};
+  private pads = new Map<number, string>();
+  touch = false;
+
+  constructor(el: HTMLElement) {
+    addEventListener('keydown', (e) => {
+      const a = KEYS[e.code];
+      if (!a || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      this.onGesture();
+      this.onAction(a);
+    });
+    let id = -1;
+    let x = 0;
+    let y = 0;
+    let moved = false;
+    el.addEventListener('pointerdown', (e) => {
+      this.touch = e.pointerType === 'touch';
+      id = e.pointerId;
+      x = e.clientX;
+      y = e.clientY;
+      moved = false;
+      this.onGesture();
+    });
+    addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - x;
+      const dy = e.clientY - y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return;
+      this.onAction(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
+      // re-anchor so one long drag can chain several moves
+      x = e.clientX;
+      y = e.clientY;
+      moved = true;
+    });
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = -1;
+      if (!moved) this.onAction('start');
+    };
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', () => (id = -1));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Gamepads have no events; call once a frame. */
+  poll() {
+    for (const p of navigator.getGamepads?.() ?? []) {
+      if (!p) continue;
+      const b = (i: number) => p.buttons[i]?.pressed;
+      const now =
+        b(14) || (p.axes[0] ?? 0) < -0.6 ? 'left' : b(15) || (p.axes[0] ?? 0) > 0.6 ? 'right' : b(0) || b(12) || (p.axes[1] ?? 0) < -0.7 ? 'up' : b(1) || b(13) || (p.axes[1] ?? 0) > 0.7 ? 'down' : b(9) ? 'start' : '';
+      if (now && now !== this.pads.get(p.index)) {
+        this.onGesture();
+        this.onAction(now as Action);
+      }
+      this.pads.set(p.index, now);
+    }
+  }
+}

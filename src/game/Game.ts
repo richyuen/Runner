@@ -1,0 +1,761 @@
+import * as THREE from 'three';
+import { Bike } from '../actors/Bike';
+import { type ClipName, Hero } from '../actors/Hero';
+import type { Section, Sfx, Sound } from '../audio/Sound';
+import type { Action, Input } from '../core/Input';
+import { clamp, damp, lerp, Rng, smooth } from '../core/math';
+import { Particles } from '../fx/Particles';
+import type { Assets } from '../render/Assets';
+import { FX, type Pipeline, SUN_SPAN } from '../render/Pipeline';
+import { U } from '../render/uniforms';
+import type { Hud } from '../ui/Hud';
+import { applyLook, LOOKS, type LookName, type Weather, weathered } from '../world/looks';
+import { type Placed, Stage } from '../world/Stage';
+import { Sky } from '../world/Weather';
+import { Bot } from './Bot';
+import { contact } from './collide';
+import { Cuts } from './cuts';
+import { Juice } from './Juice';
+import { buildLevel, type Level, type Obstacle } from './Level';
+import { Player } from './Player';
+import { Rig } from './Rig';
+import { ORDER, type Zone, type ZoneId, ZONES } from './zones';
+
+/** Seconds on the clock when the alarm goes off. */
+const START = 30;
+const CLOCK_MAX = 59;
+/** A trail of four is worth one second. */
+const TICK = 0.25;
+const COST = { trip: 2.5, bump: 1.5, crash: 3.5 };
+const RUSH_TIME = 4.6;
+/** One bar at 184 beats a minute. */
+const BAR = (60 / 184) * 4;
+const WEATHERS: Weather[] = ['clear', 'smog', 'rain', 'clear', 'snow', 'sand'];
+const BEST_KEY = 'runner.best';
+
+export interface Best {
+  score: number;
+  day: number;
+}
+
+export type Script = Generator<void, void, number>;
+
+interface Fling {
+  p: Placed;
+  vx: number;
+  vy: number;
+  vs: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  t: number;
+  floor: number;
+}
+
+export class Game {
+  readonly scene = new THREE.Scene();
+  readonly juice = new Juice();
+  readonly rig = new Rig(this.juice);
+  readonly player = new Player();
+  readonly hero: Hero;
+  readonly bike: Bike;
+  readonly stage: Stage;
+  /** What is visible through the windows. */
+  readonly outside: Stage;
+  readonly bits = new Particles();
+  readonly sky = new Sky();
+  readonly cuts: Cuts;
+
+  state: 'title' | 'cut' | 'run' | 'late' = 'title';
+  paused = false;
+  day = 1;
+  left = START;
+  dist = 0;
+  scoreV = 0;
+  flow = 0;
+  rush = 0;
+  best: Best = { score: 0, day: 0 };
+  zone: Zone = ZONES.street;
+  level: Level = { length: 1, obstacles: [], pickups: [], path: [] };
+  weather: Weather = 'clear';
+  /** Set by any key during a cut-scene. */
+  skip = false;
+  /** Follows the known-good route; for testing and demos. */
+  auto = false;
+  /** Game-time step for this frame, after slow motion. */
+  gdt = 0;
+  hits = 0;
+  private script: Script | null = null;
+  private frame: (dt: number, s: number) => void = () => {};
+  private first = 0;
+  private tickHead = 0;
+  private inv = 0;
+  private flings: Fling[] = [];
+  private angleI = 0;
+  private angleT = 0;
+  private combo = 0;
+  private comboT = 0;
+  private learned = new Set<string>();
+  private lastStep = 0;
+  private walkT = 0;
+  private bot = new Bot();
+  private intro = 0;
+  /** A run-in shot is on, possibly looking back the way she came. */
+  private leading = false;
+  private wind = new THREE.Vector3();
+  private vel = new THREE.Vector3();
+  private focus = new THREE.Vector3();
+  /** Where the smear pass thinks the camera is going, m/s. Staged shots set it by hand. */
+  readonly drift = new THREE.Vector3();
+  staged = false;
+  /** Set when the scene has just been changed, so it can be posed and framed before anyone sees it. */
+  fresh = false;
+  /** The zone's own bus or train, for cuts that need to put another in its place. */
+  vehicles: Placed[] = [];
+  /** Seeds every day. Fixed for tests, random for play. */
+  seed = (Math.random() * 1e9) | 0;
+
+  constructor(readonly assets: Assets, rig: ConstructorParameters<typeof Hero>[0], readonly pipe: Pipeline, readonly hud: Hud, readonly audio: Sound, private input: Input) {
+    this.hero = new Hero(rig);
+    this.bike = new Bike(assets);
+    this.hero.body.add(this.bike.root);
+    this.stage = new Stage(assets);
+    // only slim things out there cast shadows, or the buildings would keep the sun out for good
+    this.outside = new Stage(assets, (p) => /^(pole|tree|lamp|span)/.test(p));
+    this.cuts = new Cuts(this);
+    this.scene.add(this.hero.root, this.hero.scarf.mesh, this.stage.root, this.outside.root, this.bits.root, this.sky.mesh, this.cuts.set);
+    try {
+      this.best = { ...this.best, ...(JSON.parse(localStorage.getItem(BEST_KEY) ?? '{}') as Partial<Best>) };
+    } catch {
+      // private browsing or a corrupt entry: start from nothing
+    }
+    this.input.onAction = (a) => this.act(a);
+    this.wirePlayer();
+  }
+
+  // ---------------------------------------------------------------- input
+
+  private act(a: Action) {
+    if (a === 'pause') {
+      if (this.state !== 'title') this.setPaused(!this.paused);
+      return;
+    }
+    if (this.paused) {
+      this.setPaused(false);
+      return;
+    }
+    if (this.state === 'cut') this.skip = true;
+    if (this.state === 'title' && (a === 'start' || a === 'up')) this.begin();
+    else if (this.state === 'late' && this.lateFor > 0.7 && (a === 'start' || a === 'up')) this.begin();
+    if (this.state !== 'run') return;
+    if (a === 'left') this.player.move(-1);
+    else if (a === 'right') this.player.move(1);
+    else if (a === 'up') this.player.up();
+    else if (a === 'down') this.player.down();
+  }
+  lateFor = 0;
+
+  setPaused(on: boolean) {
+    this.paused = on;
+    this.hud.paused(on);
+    this.audio.muffle(on ? 1 : 0);
+  }
+
+  private wirePlayer() {
+    const p = this.player;
+    const at = () => this.zone.ground(p.s) + p.y;
+    p.onJump = (big) => {
+      this.audio.sfx('jump', 1, big ? 1.25 : 1);
+      this.bits.dust(p.x, at(), -p.s, big ? 9 : 6, 1.2, p.speed);
+      this.rig.bump(-1.6);
+      this.learned.add('up');
+    };
+    p.onLand = (hard) => {
+      this.audio.sfx('land', clamp(hard / 14, 0.4, 1));
+      this.bits.dust(p.x, at(), -p.s, 9, clamp(hard / 8, 0.8, 1.9), p.speed);
+      this.rig.bump(-clamp(hard / 3.4, 1.5, 5));
+    };
+    p.onSlide = () => {
+      this.audio.sfx('slide');
+      this.rig.punch(1.4);
+      this.learned.add('down');
+    };
+    p.onLane = (dir) => {
+      this.audio.sfx('lane', 0.8, 1 + dir * 0.05);
+      this.bits.dust(p.x, at(), -p.s, 5, 1, p.speed, -dir * 2.4);
+      this.juice.whipBy(dir * 0.009);
+      this.learned.add('side');
+    };
+  }
+
+  sfx(n: Sfx, v?: number, pitch?: number) {
+    this.audio.sfx(n, v, pitch);
+  }
+
+  // ---------------------------------------------------------------- the running order
+
+  toTitle() {
+    this.state = 'title';
+    this.script = this.cuts.title();
+  }
+
+  begin() {
+    this.hud.clear();
+    this.script = this.commute();
+  }
+
+  /** Jump straight into one zone, for testing. */
+  warp(id: ZoneId, day: number, on = true) {
+    this.day = day;
+    this.left = START;
+    this.hud.clear();
+    this.script = (function* (g: Game): Script {
+      if (!(yield* g.play(id))) return;
+      if (on) yield* g.commute(ORDER.indexOf(id) + 1, day);
+    })(this);
+  }
+
+  /** The whole game, in order. */
+  private *commute(from = 0, day = 1): Script {
+    if (!from) {
+      this.left = START;
+      this.dist = this.scoreV = this.flow = this.rush = this.hits = 0;
+    }
+    for (this.day = day; ; this.day++, from = 0) {
+      this.weather = this.day === 1 ? 'clear' : WEATHERS[(this.day - 1) % WEATHERS.length]!;
+      if (!from) {
+        yield* this.cuts.morning();
+        this.left = Math.max(this.left, START - (this.day - 1) * 1.5);
+      }
+      for (const id of ORDER.slice(from)) {
+        yield* this.cuts.before(id);
+        if (!(yield* this.play(id))) return;
+      }
+      yield* this.cuts.punch();
+    }
+  }
+
+  /** Run one zone. Returns false if the clock beat her. */
+  *play(id: ZoneId): Generator<void, boolean, number> {
+    this.enter(id);
+    while (this.player.s < this.level.length) {
+      const real = yield;
+      this.run(this.gdt, real);
+      if (this.left <= 0) {
+        this.state = 'late';
+        yield* this.cuts.late();
+        return false;
+      }
+    }
+    if (id !== 'office') {
+      const bonus = Math.max(3, 6.5 - this.day * 0.5);
+      this.addTime(bonus);
+      this.hud.pop(`+${bonus.toFixed(1)}`, 'time');
+    }
+    return true;
+  }
+
+  look(name: LookName, outdoors = false) {
+    applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name]);
+  }
+
+  /** Build a zone and drop her at the start of it. */
+  enter(id: ZoneId) {
+    const z = (this.zone = ZONES[id]);
+    this.state = 'run';
+    this.staged = false;
+    this.fresh = true;
+    this.vehicles = [];
+    FX.span = SUN_SPAN;
+    const cruise = (20 + Math.min(14, (this.day - 1) * 1.9)) * z.pace;
+    const rng = new Rng(this.seed + this.day * 7919 + ORDER.indexOf(id) * 131);
+    const keep = this.player.lane;
+    this.player.reset(z.spacing, cruise);
+    if (id === 'bike' || id === 'station') {
+      this.player.lane = this.player.fromLane = keep;
+      this.player.x = (keep - 1) * z.spacing;
+    }
+    this.player.speed = cruise * 0.9;
+    this.stage.clear();
+    this.stage.root.visible = true;
+    this.outside.root.visible = id === 'bus' || id === 'train';
+    const spec = { ...z, script: z.script?.(this.day) };
+    this.level = buildLevel(spec, this.stage, rng, cruise, this.day, z.ground);
+    this.frame = z.setup(this, rng, this.level.length);
+    this.stage.build();
+    this.look(z.look, z.outdoors);
+    this.sky.set(this.weather, id === 'street' || id === 'bike');
+    this.first = this.tickHead = 0;
+    this.bot.reset();
+    this.flings.length = 0;
+    this.bits.clear();
+    this.inv = 0.4;
+    this.angleI = 0;
+    this.angleT = BAR * 3;
+    this.intro = 0;
+    this.lastStep = 0;
+    U.uSway.value.set(0, 0, 0.01);
+    U.uBend.value.set(0, 0, 8, 0);
+    this.bike.root.visible = id === 'bike';
+    this.hero.play(id === 'bike' ? 'bike' : 'run', 60, true);
+    this.hero.snap();
+    this.rig.cut(z.angles[0]!);
+    this.hud.slam(z.glyph, z.word);
+    this.audio.section(z.music);
+  }
+
+  showOutside(at: number, s: number, y = 0) {
+    this.outside.root.position.set(0, y, -s + at);
+    this.outside.update(at, 16, 165);
+  }
+
+  addTime(t: number) {
+    this.left = Math.min(CLOCK_MAX, this.left + t);
+  }
+
+  // ---------------------------------------------------------------- one frame of running
+
+  private run(dt: number, real: number) {
+    const p = this.player;
+    const z = this.zone;
+    if (this.auto) this.bot.drive(p, this.level);
+    this.left -= dt;
+    this.inv -= dt;
+    this.comboT -= dt;
+    if (this.comboT <= 0) this.combo = 0;
+    if (this.rush > 0) {
+      this.rush -= dt;
+      if (Math.random() < dt * 40) this.bits.spark(p.x, p.y + z.ground(p.s) + 0.9, -p.s + 0.3, 1, p.speed * 0.4, 1.2);
+    }
+    p.update(dt, this.rush > 0 ? 1.32 : 1);
+    this.dist += p.s - p.prevS;
+    const mult = this.mult;
+    this.scoreV += (p.s - p.prevS) * mult;
+    this.frame(dt, p.s);
+    U.uBend.value.w = -p.s;
+
+    this.movers(dt);
+    this.collide(dt);
+    this.collect(dt);
+    this.fly(dt);
+    this.teach();
+    this.pose(dt);
+    this.camera(real, dt);
+    this.stage.update(p.s, this.leading ? 75 : 13, z.ahead);
+
+    this.juice.late = smooth(9, 0, this.left) * 0.85;
+    this.audio.tension(smooth(12, 1, this.left));
+    this.hud.clock(this.left, true);
+    this.hud.score(this.scoreV, mult, this.day);
+  }
+
+  get mult() {
+    return 1 + Math.min(8, Math.floor(this.flow / 8));
+  }
+
+  private movers(dt: number) {
+    const p = this.player;
+    this.walkT += dt;
+    const step = Math.floor(this.walkT * 5.2) % 2;
+    for (const o of this.level.obstacles) {
+      if (!o.kind.move || o.hit || o.s < p.s - 14) continue;
+      if (!o.awake) {
+        if (p.s < o.wakeAt) continue;
+        o.awake = true;
+        if (o.name === 'oncoming' || o.name === 'courier') this.sfx('horn', o.name === 'courier' ? 0.35 : 0.6, o.name === 'courier' ? 1.7 : 1);
+      }
+      o.s -= o.kind.move * dt;
+      for (const q of o.props) {
+        q.s = o.s;
+        if (o.name === 'chair') q.ry += dt * 5;
+      }
+      if (o.name === 'walker') o.props.forEach((q, i) => (q.hidden = i !== step));
+    }
+  }
+
+  private collide(dt: number) {
+    const p = this.player;
+    const obs = this.level.obstacles;
+    while (this.first < obs.length && obs[this.first]!.s < p.s - 45) this.first++;
+    for (let i = this.first; i < obs.length; i++) {
+      const o = obs[i]!;
+      if (o.s - o.kind.l > p.s + 60) break;
+      if (o.hit) continue;
+      if (!o.passed && o.s + o.kind.l < p.s - 0.2) {
+        o.passed = true;
+        // thin things are gone before the grace period is up, so settle the account here
+        if (o.touch > 0 && this.inv <= 0) this.hit(o);
+        else this.cleared(o);
+        continue;
+      }
+      const c = contact(p, o);
+      if (c === 'none') continue;
+      if (c === 'top') {
+        p.jump(0.92, true);
+        this.style('BOUNCE', 40);
+        this.juice.shake(0.2);
+        this.sfx('land', 0.8, 0.7);
+        this.squash(o);
+        o.touch = 0;
+      } else if (c === 'hit') {
+        if (this.rush > 0) this.bowl(o);
+        else if (this.inv <= 0) {
+          o.touch += dt;
+          const side = p.prevS > o.s - o.kind.l && p.sinceLane < 0.25;
+          // a press that comes a moment too late still counts, if she is on her way out of trouble
+          const grace = o.kind.way === 'block' ? (o.lane === p.lane ? 0 : 0.06) : 0.05;
+          if (side || o.touch > grace) this.hit(o, side);
+        }
+      } else o.touch = 0;
+    }
+  }
+
+  /** Something she got past. */
+  private cleared(o: Obstacle) {
+    const p = this.player;
+    this.flow += o.lane === p.lane || o.lane === p.fromLane ? 1 : 0.35;
+    if (this.rush > 0) return;
+    const speed = Math.max(8, p.speed);
+    const since = (o.kind.l * 2 + 0.4) / speed;
+    if (o.kind.way === 'block' || o.kind.way === 'bounce') {
+      if (o.lane === p.fromLane && p.lane !== o.lane && p.sinceLane - since < 0.17) this.style('CLOSE', 60, true);
+      else if ((o.kind.move ?? 0) > 5 && Math.abs(o.x - p.x) < o.kind.w + 1.6) this.style('CLOSE', 60, true);
+    } else if (o.lane === p.lane || o.kind.span === 'full') {
+      if (o.kind.way === 'jump' && !p.grounded && p.sinceJump - since < 0.15) this.style('LATE JUMP', 50, true);
+      else if (o.kind.way === 'slide' && p.sliding > 0 && p.sinceSlide - since < 0.12) this.style('LIMBO', 50, true);
+    }
+  }
+
+  private style(text: string, pts: number, slow = false) {
+    this.combo++;
+    this.comboT = 1.6;
+    this.scoreV += pts * this.mult;
+    this.flow += 1;
+    this.hud.pop(text, 'good');
+    if (slow) {
+      this.juice.slowmo(0.35, 0.09, 9);
+      this.rig.punch(-3);
+      this.sfx('close', 1, 1 + this.combo * 0.06);
+      this.juice.whipBy(0, 0.006);
+    }
+  }
+
+  private hit(o: Obstacle, side = false) {
+    const p = this.player;
+    o.hit = true;
+    this.hits++;
+    this.flow = 0;
+    this.combo = 0;
+    const g = this.zone.ground(p.s);
+    const w = o.kind.way;
+    this.inv = 1.15;
+    let cost: number;
+    if (side && (w === 'block' || w === 'bounce')) {
+      cost = COST.bump;
+      p.shove();
+      p.pace = Math.min(p.pace, 0.72);
+      p.tripT = 0.3;
+      this.juice.shake(0.55);
+      this.juice.hitstop(0.045);
+      this.bits.splat(lerp(p.x, o.x, 0.5), g + 1, -p.s, 8, 4, p.speed);
+      this.sfx('bump');
+      this.inv = 0.7;
+      o.hit = false;
+      o.touch = 0;
+      if (o.kind.l < 1) this.fling(o, 0.35, Math.sign(o.x - p.x));
+    } else if (w === 'block' || w === 'bounce') {
+      cost = COST.crash;
+      p.trip(0.12);
+      p.speed = -4.5;
+      p.s = Math.min(p.s, o.s - o.kind.l - 0.25);
+      this.juice.shake(1);
+      this.juice.hitstop(0.09);
+      this.juice.burst(0.85, 5);
+      this.juice.invert = 0.7;
+      this.bits.splat(p.x, g + 1.1, -p.s - 0.4, 18, 6.5);
+      this.sfx('crash');
+      if (o.kind.l < 1.1) this.fling(o, 0.8);
+      else this.dodge(o);
+    } else {
+      cost = COST.trip;
+      p.trip(0.42);
+      this.juice.shake(0.75);
+      this.juice.hitstop(0.055);
+      this.juice.burst(0.45, 8);
+      this.bits.splat(p.x, g + (w === 'slide' ? 1.4 : 0.5), -p.s, 12, 5, p.speed * 0.5);
+      this.sfx('trip');
+      this.fling(o, w === 'slide' ? 0.25 : 0.6);
+    }
+    this.left -= cost;
+    this.hud.pop(`−${cost.toFixed(1)}`, 'bad');
+  }
+
+  /** Push her into whichever neighbouring lane has room. */
+  private dodge(o: Obstacle) {
+    const p = this.player;
+    const free = [p.lane - 1, p.lane + 1].filter((l) => l >= 0 && l <= 2);
+    const room = (l: number) => {
+      const x = (l - 1) * p.spacing;
+      let near = 99;
+      for (const q of this.level.obstacles) if (!q.hit && q !== o && q.s + q.kind.l > p.s - 1 && Math.abs(q.x - x) < q.kind.w + 0.2 && q.kind.way === 'block') near = Math.min(near, q.s - q.kind.l - p.s);
+      return near;
+    };
+    free.sort((a, b) => room(b) - room(a));
+    p.fromLane = p.lane;
+    p.lane = free[0]!;
+    // once she is round it, it can do no more harm
+  }
+
+  /** Coffee: things get out of her way whether they want to or not. */
+  private bowl(o: Obstacle) {
+    o.hit = true;
+    const p = this.player;
+    this.fling(o, 1.5);
+    this.juice.shake(0.5);
+    this.juice.hitstop(0.03);
+    this.bits.splat(p.x, this.zone.ground(p.s) + 0.9, -p.s - 0.6, 10, 7, p.speed);
+    this.sfx('bowl', 1, 0.9 + Math.random() * 0.3);
+    this.scoreV += 80 * this.mult;
+    this.flow += 1;
+    this.hud.pop('SMASH', 'good');
+  }
+
+  private squash(o: Obstacle) {
+    for (const q of o.props) {
+      q.sy = 0.86;
+      q.track.write(q);
+    }
+  }
+
+  private fling(o: Obstacle, k: number, dir = 0) {
+    const p = this.player;
+    for (const q of o.props) {
+      const side = dir || Math.sign(q.x - p.x + (Math.random() - 0.5) * 0.4) || 1;
+      const heavy = o.kind.l > 1.2 ? 0.6 : 1;
+      this.flings.push({
+        p: q, vx: side * (2 + Math.random() * 4) * k * heavy, vy: (3.4 + Math.random() * 3) * k * heavy, vs: p.cruise * (0.55 + Math.random() * 0.4) * Math.min(1, k + 0.2),
+        wx: -(2 + Math.random() * 6) * k * heavy, wy: (Math.random() - 0.5) * 7 * k, wz: -side * Math.random() * 6 * k * heavy, t: 0, floor: q.y,
+      });
+    }
+  }
+
+  /** She is going down: knock over what she can, and say where she will stop if she can't. */
+  scatter(): number {
+    const p = this.player;
+    let wall = Infinity;
+    for (const o of this.level.obstacles) {
+      if (o.hit || o.s + o.kind.l < p.s || o.s - o.kind.l > p.s + 9 || Math.abs(o.x - p.x) > o.kind.w + 0.35) continue;
+      o.hit = true;
+      if (o.kind.l > 1.2 || o.kind.way === 'block') wall = Math.min(wall, Math.max(p.s, o.s - o.kind.l - 0.7));
+      else this.fling(o, 0.8);
+    }
+    return wall;
+  }
+
+  tumble(dt: number) {
+    this.fly(dt);
+  }
+
+  private fly(dt: number) {
+    for (let i = this.flings.length - 1; i >= 0; i--) {
+      const f = this.flings[i]!;
+      f.t += dt;
+      f.vy -= 17 * dt;
+      f.p.s += f.vs * dt;
+      f.p.x += f.vx * dt;
+      f.p.y += f.vy * dt;
+      f.p.rx += f.wx * dt;
+      f.p.ry += f.wy * dt;
+      f.p.rz += f.wz * dt;
+      if (f.p.y < f.floor && f.vy < 0) {
+        f.p.y = f.floor;
+        f.vy *= -0.35;
+        f.vs *= 0.5;
+        f.vx *= 0.6;
+        f.wx *= 0.4;
+        f.wz *= 0.4;
+      }
+      f.p.track.write(f.p);
+      if (f.t > 2.2) this.flings.splice(i, 1);
+    }
+  }
+
+  private collect(dt: number) {
+    const p = this.player;
+    const list = this.level.pickups;
+    const g = this.zone.ground(p.s);
+    while (this.tickHead < list.length && list[this.tickHead]!.s < p.s - 6) this.tickHead++;
+    const reach = this.rush > 0 ? 3.4 : 1.12;
+    for (let i = this.tickHead; i < list.length; i++) {
+      const t = list[i]!;
+      if (t.s > p.s + 120) break;
+      if (t.taken) continue;
+      t.prop.ry += dt * 5.5;
+      if (t.s > p.s + 1.5 || t.s < p.prevS - 1.2) continue;
+      if (Math.abs(t.x - p.x) > reach || Math.abs(t.y - (p.y + p.height * 0.55)) > 1.25) continue;
+      t.taken = t.prop.hidden = true;
+      this.bits.spark(t.x, t.y + g, -t.s, t.coffee ? 14 : 5, p.speed);
+      if (t.coffee) this.drink();
+      else {
+        this.addTime(TICK);
+        this.scoreV += 10 * this.mult;
+        this.ticks = this.tickT > 0 ? this.ticks + 1 : 1;
+        this.tickT = 0.6;
+        this.sfx('tick', 1, this.ticks);
+        if (this.ticks % 4 === 0) this.hud.pop('+1.0', 'time');
+      }
+    }
+    this.tickT -= dt;
+  }
+  private ticks = 0;
+  private tickT = 0;
+
+  private drink() {
+    this.rush = RUSH_TIME;
+    this.juice.burst(0.7, 4);
+    this.juice.flash(0.55, 9);
+    this.juice.hitstop(0.05);
+    this.rig.punch(9);
+    this.sfx('coffee');
+    this.hud.pop('COFFEE', 'good');
+  }
+
+  /** On the first day, say which key gets her past what is coming. */
+  private teach() {
+    if (this.day > 1 || this.auto) return this.hud.hint(null);
+    const p = this.player;
+    const next = this.level.path.find((q) => q.s > p.s + 0.5);
+    let want: string | null = null;
+    if (next && next.s - p.s < p.speed * 1.05) {
+      if (next.way === 'jump' && !this.learned.has('up')) want = 'up';
+      else if (next.way === 'slide' && !this.learned.has('down')) want = 'down';
+      else if (!next.way && next.lane !== p.lane && !this.learned.has('side')) want = next.lane > p.lane ? 'right' : 'left';
+    }
+    this.hud.hint(want);
+  }
+
+  // ---------------------------------------------------------------- how she moves
+
+  private pose(dt: number) {
+    const p = this.player;
+    const h = this.hero;
+    const g = this.zone.ground(p.s);
+    const riding = this.zone.id === 'bike';
+    const slope = (this.zone.ground(p.s + 0.5) - this.zone.ground(p.s - 0.5)) * 0.35;
+    h.root.position.set(p.x, g + p.y, -p.s);
+    let clip: ClipName = riding ? 'bike' : 'run';
+    if (riding) {
+      h.rate = 0.75 + p.speed * 0.022;
+      // a slide is a skid: lay it down and go under
+      const lay = p.sliding > 0 ? smooth(0, 0.1, p.sinceSlide) * smooth(0, 0.14, p.sliding) : 0;
+      h.body.rotation.z = damp(h.body.rotation.z, clamp(-p.vx * 0.045, -0.5, 0.5) + lay * 1.12, 24, dt);
+      h.body.rotation.y = damp(h.body.rotation.y, clamp(-p.vx * 0.03, -0.35, 0.35) + lay * 0.5, 20, dt);
+      h.body.rotation.x = damp(h.body.rotation.x, p.grounded ? 0 : lerp(0.55, -0.3, p.airT), 18, dt);
+      if (p.tripping) h.body.rotation.z += Math.sin(this.walkT * 40) * 0.12;
+      this.bike.steer = damp(this.bike.steer, clamp(-p.vx * 0.05, -0.6, 0.6), 20, dt);
+      this.bike.update(dt, p.speed, h.phase);
+      if (lay > 0.4 && Math.random() < dt * 60) this.bits.spark(p.x - 0.3, g + 0.08, -p.s + 0.3, 1, p.speed * 0.4, 2);
+    } else {
+      if (!p.grounded) clip = p.bounced ? 'vault' : this.zone.id === 'train' || this.zone.id === 'bus' ? 'hang' : 'jump';
+      else if (p.sliding > 0) clip = 'slide';
+      else if (p.tripping) clip = 'trip';
+      const d = h.duration(clip);
+      h.rate = clip === 'run' ? 0.92 + p.speed * 0.023 : clip === 'slide' ? 1 : clip === 'trip' ? d / 0.55 : d / p.airTime;
+      h.body.rotation.z = damp(h.body.rotation.z, clamp(-p.vx * 0.036, -0.42, 0.42), 22, dt);
+      h.body.rotation.y = damp(h.body.rotation.y, clamp(-p.vx * 0.045, -0.6, 0.6), 22, dt);
+      h.body.rotation.x = damp(h.body.rotation.x, slope, 14, dt);
+    }
+    if (h.playing !== clip) h.play(clip, clip === 'run' ? 18 : 34, true);
+    // smears: she leaves herself behind when she darts, leaps or bolts
+    const fast = clamp((p.speed - 14) / 26);
+    h.smear.value.set(-p.vx * 0.021, -p.vy * 0.012, 0.05 + fast * 0.26 + (this.rush > 0 ? 0.4 : 0));
+    this.wind.set(-p.vx * 0.5, -p.vy * 0.35, p.speed * (p.grounded ? 1 : 0.9));
+    h.update(dt, this.wind);
+
+    if (p.grounded && !riding && p.sliding <= 0) {
+      const half = Math.floor(h.phase * 2);
+      if (half !== this.lastStep) {
+        this.lastStep = half;
+        this.sfx('step', 0.6, half ? 1 : 0.92);
+        this.bits.dust(p.x + (half ? 0.1 : -0.1), g, -p.s + 0.1, 1, 0.55, p.speed);
+      }
+    }
+    if (p.sliding > 0 && Math.random() < dt * 60) this.bits.dust(p.x, g, -p.s - 0.2, 1, 0.9, p.speed * 0.6);
+  }
+
+  private camera(real: number, dt: number) {
+    const p = this.player;
+    const z = this.zone;
+    this.intro += real;
+    if (!this.juice.calm) {
+      this.angleT -= dt;
+      const next = this.level.path.find((q) => q.s > p.s);
+      const clear = !next || (next.s - p.s) / p.speed > 0.42;
+      if (this.angleT <= 0 && clear && p.grounded && this.inv < 0.2 && p.s < this.level.length - 40) {
+        this.angleI = (this.angleI + 1) % z.angles.length;
+        this.angleT = BAR * (Math.random() < 0.4 ? 1 : 2);
+        this.rig.cut(z.angles[this.angleI]!);
+        this.juice.whipBy((Math.random() - 0.5) * 0.03, (Math.random() - 0.5) * 0.02);
+      }
+    }
+    const rush = clamp((p.speed - 15) / 26) * 0.75 + (this.rush > 0 ? 0.55 : 0);
+    this.leading = this.cuts.lead(z.id, this.intro, real);
+    if (!this.leading) this.rig.chase(dt, { s: p.s, x: p.x, y: p.y, vx: p.vx, slide: p.sliding > 0 ? 1 : 0, rush, ground: z.ground, limitX: z.limitX, limitY: z.limitY });
+    FX.shutter = 1 / (this.rush > 0 ? 46 : 72);
+    this.drift.set(p.vx * 0.5, 0, -p.speed);
+    this.focus.set(0, z.ground(p.s + 20), -p.s - (z.outdoors && z.id !== 'bus' && z.id !== 'train' ? 24 : 16));
+  }
+
+  // ---------------------------------------------------------------- main loop
+
+  /** Where the sun's shadow camera should look during staged shots. */
+  aim(x: number, y: number, z: number) {
+    this.focus.set(x, y, z);
+  }
+
+  update(real: number) {
+    this.input.poll();
+    if (this.paused) return;
+    const k = this.juice.update(real);
+    this.gdt = real * k;
+    U.uTime.value += real;
+    const b = Math.floor(U.uTime.value * 9);
+    U.uBoil.value.set((b * 0.377) % 1, (b * 0.713) % 1);
+    this.advance(real);
+    if (this.fresh) {
+      // a cut: run the first moment of the new shot now, or one frame shows the old camera in the new place
+      this.fresh = false;
+      this.gdt = 0;
+      this.advance(0);
+    }
+    this.juice.apply();
+    this.bits.update(this.gdt);
+    this.sky.update(this.gdt, this.rig.cam.position, this.wind);
+    this.hud.update(real);
+    this.audio.muffle(clamp(1 - k) * 0.8);
+    this.vel.copy(this.drift).multiplyScalar(this.staged ? 1 : k);
+  }
+
+  private advance(dt: number) {
+    if (this.script?.next(dt).done) this.script = null;
+  }
+
+  draw() {
+    this.pipe.render(this.scene, this.rig.cam, this.vel, this.focus);
+  }
+
+  section(s: Section) {
+    this.audio.section(s);
+  }
+
+  saveBest() {
+    const better = this.scoreV > this.best.score;
+    this.best = { score: Math.max(this.best.score, Math.floor(this.scoreV)), day: Math.max(this.best.day, this.day) };
+    try {
+      localStorage.setItem(BEST_KEY, JSON.stringify(this.best));
+    } catch {
+      // nothing to be done; the run still counts on screen
+    }
+    return better;
+  }
+}

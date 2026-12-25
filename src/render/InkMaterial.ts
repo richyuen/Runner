@@ -45,6 +45,7 @@ varying float vDepth;
 flat varying vec4 vCol;
 flat varying float vId;
 flat varying vec4 vInst;
+flat varying float vFlag;
 
 void main() {
   vec3 transformed = position;
@@ -78,7 +79,8 @@ void main() {
     wp.y -= dot(lean, lean) * k * 0.35;
   #endif
   #ifdef WIND
-    float wk = max(position.y - inst.y, 0.0);
+    // a negative hinge means it hangs from its origin rather than growing out of the ground
+    float wk = inst.y < -0.5 ? -min(position.y, 0.0) * 7.0 : max(position.y - inst.y, 0.0);
     wp.xz += vec2(sin(uTime * 3.1 + wp.z * 0.4 + position.y * 1.3), cos(uTime * 2.3 + wp.x * 0.7)) * wk * 0.012 * (1.0 + inst.w);
   #endif
   #ifdef THIN
@@ -108,6 +110,11 @@ void main() {
   int pi = int(aPal + 0.5);
   vCol = uPal[pi];
   vInst = inst;
+  #ifdef WIND
+    vFlag = 0.0;
+  #else
+    vFlag = inst.w;
+  #endif
   vId = aPal + 64.0 * floor(inst.x * 15.0);
   gl_Position = projectionMatrix * mv;
 }
@@ -130,6 +137,7 @@ uniform float uGlow;
 uniform float uShadowAmt;
 uniform highp sampler2DShadow uShadowMap;
 uniform mat4 uShadowMat;
+uniform float uShadowPad;
 varying vec3 vWPos;
 varying vec3 vN;
 varying vec3 vOPos;
@@ -138,9 +146,10 @@ varying float vDepth;
 flat varying vec4 vCol;
 flat varying float vId;
 flat varying vec4 vInst;
+flat varying float vFlag;
 
 float sunlight(vec3 p, vec3 n, float rough) {
-  vec4 s = uShadowMat * vec4(p + n * 0.05, 1.0);
+  vec4 s = uShadowMat * vec4(p + n * uShadowPad, 1.0);
   vec3 c = s.xyz / s.w;
   vec2 q = abs(c.xy - 0.5) * 2.0;
   float inside = 1.0 - smoothstep(0.86, 0.98, max(q.x, q.y));
@@ -169,7 +178,8 @@ void main() {
   vec3 base = vCol.rgb * mix(1.0, 0.82 + 0.36 * wash.r, 0.75) * (1.0 - vInst.z);
   bool accent = vCol.a > 0.5 && vCol.a < 1.5;
   bool emit = vCol.a > 1.5 && vCol.a < 2.5;
-  bool glass = vCol.a > 2.5;
+  bool glass = vCol.a > 2.5 && vCol.a < 3.5;
+  bool signal = vCol.a > 3.5;
 
   vec3 shade = uShade * (0.88 + 0.24 * N.y);
   if (accent) shade = mix(shade, vec3(0.80, 0.76, 0.78), 0.55);
@@ -198,16 +208,19 @@ void main() {
     float glint = smoothstep(0.80, 0.84, fract(g1 * 0.36)) * (1.0 - smoothstep(0.93, 0.95, fract(g1 * 0.36)));
     col = mix(col, uHorizon * 0.72, 0.16 + 0.42 * glint * (0.4 + 0.6 * lit));
   }
+  if (signal) col = vCol.rgb * (0.93 + 0.12 * lit) + (fine - 0.5) * 0.06;
   if (emit) col = mix(col * 0.86, vCol.rgb * 1.08 + (fine - 0.5) * 0.05, uGlow);
 
   // Everything dissolves into paper with distance
   float f = 1.0 - exp(-pow(vDepth * uFog.x, uFog.y));
   f *= uFog.z * exp(-max(vWPos.y, 0.0) * uFog.w * 0.35);
+  if (signal) f *= 0.3;
   vec3 V = normalize(vWPos - cameraPosition);
   vec3 air = mix(uHorizon, uSunGlow, pow(max(dot(V, uSunDir), 0.0), 5.0) * 0.8);
   col = mix(col, air, f * (emit ? 1.0 - 0.4 * uGlow : 1.0));
 
-  oColor = vec4(col, accent ? 1.0 - f * 0.5 : 0.0);
+  // alpha: 1 = keep the colour, 0.25 = something she can run into
+  oColor = vec4(col, signal ? 1.0 : accent ? 1.0 - f * 0.5 : vFlag * 0.25);
   oInfo = vec4((mat3(viewMatrix) * N).xy, vDepth, vId);
 }
 `;

@@ -4,6 +4,9 @@ import type { InkMaterial } from './InkMaterial';
 
 const u = <T>(value: T) => ({ value });
 
+/** Shadow coverage for ordinary running. */
+export const SUN_SPAN = 34;
+
 /** Everything the director can push on: the look of the page rather than the world. */
 export const FX = {
   /** Outline weight and strength, hand wobble in pixels, and how much light is scratched into the dark. */
@@ -14,6 +17,8 @@ export const FX = {
   uStreak: u(0.6),
   /** Vanishing point of the current motion, in uv. */
   uFoe: u(new THREE.Vector2(0.5, 0.55)),
+  /** What the ink burst closes in on: the vanishing point, but never outside the picture. */
+  uFocus: u(new THREE.Vector2(0.5, 0.52)),
   /** Black ink spikes closing in from the edges, 0..1 */
   uBurst: u(0),
   /** Paper-white flash, 0..1 */
@@ -30,6 +35,10 @@ export const FX = {
   /** Whip-pan: extra screen-space velocity in uv */
   uWhip: u(new THREE.Vector2()),
   uInvert: u(0),
+  /** Half the width of the ground the sun's shadows cover, in metres. Close-ups want it small. */
+  span: SUN_SPAN,
+  /** Strength of the pale contour around obstacles and pickups. */
+  uHalo: u(0.85),
 };
 
 const FSQ_VERT = /* glsl */ `
@@ -62,6 +71,8 @@ uniform vec3 uZenith;
 uniform vec3 uSunGlow;
 uniform float uCloud;
 uniform vec4 uFog;
+uniform float uHalo;
+uniform float uHeroId;
 
 vec3 sky(vec2 uv) {
   vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
@@ -121,6 +132,25 @@ void main() {
   float fade = exp(-pow(near1 * uFog.x * 0.9, 1.6) * 1.1);
   line *= uLine.y * mix(0.05, 1.0, fade);
 
+  // gouache: a pale contour round whatever matters, so it reads at speed
+  if (uHalo > 0.0) {
+    float lit = 0.0;
+    float mine = c0.z <= 0.0 ? 1e3 : c0.z;
+    if (col.a < 0.2 || mine > 60.0) {
+      vec2 r = px * s;
+      for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.7854 + 0.39;
+        vec2 q = vUv + n1 * px * s * 2.0 + vec2(cos(a), sin(a)) * r * 3.4;
+        float f = texture(tColor, q).a;
+        vec4 g = texture(tInfo, q);
+        if (f > 0.2 && g.z > 0.0 && g.z < mine - 0.25 && g.w < uHeroId) lit = max(lit, 1.0 - smoothstep(45.0, 110.0, g.z));
+      }
+    }
+    if (col.a < 0.2) rgb = mix(rgb, PAPER * 0.97, lit * uHalo * (0.75 + 0.35 * pencil));
+  }
+  // pickups are drawn with a finer pen
+  if (col.a > 0.98 && c0.w < uHeroId) line *= 1.0 - 0.75 * smoothstep(9.0, 30.0, c0.z);
+
   float l = luma(rgb);
   // in the dark the line becomes a scratch of light on the lit side, scraperboard style
   float dk = (1.0 - smoothstep(0.10, 0.26, l)) * uLine.w;
@@ -177,10 +207,10 @@ void main() {
   for (int i = 0; i < N; i++) {
     float t = (float(i) / float(N - 1) - 0.35) * reach;
     vec2 p = vUv - vel * t;
-    vec4 inf = texture(tInfo, p);
+    vec4 inf = textureLod(tInfo, p, 0.0);
     // never drag the runner's colours into the street behind her
     float k = (inf.z > 0.0 && inf.w >= uHeroId) ? 0.0 : 1.0;
-    acc += texture(tInk, p).rgb * k;
+    acc += textureLod(tInk, p, 0.0).rgb * k;
     w += k;
   }
   vec3 c = w > 0.0 ? acc / w : texture(tInk, vUv).rgb;
@@ -202,7 +232,7 @@ uniform float uLate;
 uniform vec3 uShadowTint;
 uniform vec3 uLightTint;
 uniform vec4 uGrade;
-uniform vec2 uFoe;
+uniform vec2 uFocus;
 uniform float uInvert;
 
 vec4 fxaa(vec2 uv, vec2 px) {
@@ -262,7 +292,7 @@ void main() {
 
   // Burst: focus lines slam in around the vanishing point
   if (uBurst > 0.001) {
-    vec2 q = (vUv - uFoe) * asp;
+    vec2 q = (vUv - uFocus) * asp;
     float a = atan(q.y, q.x) / 6.28318;
     float hair = texture(uBristle, vec2(0.13, a * 3.0 + uBoil.y)).r;
     float hair2 = texture(uBristle, vec2(0.57, a * 7.0 + uBoil.x)).r;
@@ -357,7 +387,7 @@ export class Pipeline {
     const cam = { uInvProj: this.uInvProj, uCamWorld: this.uCamWorld };
     this.ink = new Pass(INK_FRAG, {
       ...shared, ...cam, tColor: u(this.gbuf.textures[0]), tInfo: u(this.gbuf.textures[1]), uLine: FX.uLine, uCloud: FX.uCloud,
-      uSunDir: U.uSunDir, uHorizon: U.uHorizon, uZenith: U.uZenith, uSunGlow: U.uSunGlow, uFog: U.uFog,
+      uSunDir: U.uSunDir, uHorizon: U.uHorizon, uZenith: U.uZenith, uSunGlow: U.uSunGlow, uFog: U.uFog, uHalo: FX.uHalo, uHeroId: u(HERO_ID),
     });
     this.smear = new Pass(SMEAR_FRAG, {
       ...shared, ...cam, tInk: u(this.inkRT.texture), tInfo: u(this.gbuf.textures[1]), uPrevVP: this.uPrevVP, uHeroId: u(HERO_ID),
@@ -365,7 +395,7 @@ export class Pipeline {
     });
     this.final = new Pass(FINAL_FRAG, {
       ...shared, tImg: u(this.smearRT.texture), uBurst: FX.uBurst, uFlash: FX.uFlash, uWipe: FX.uWipe, uLate: FX.uLate,
-      uShadowTint: FX.uShadowTint, uLightTint: FX.uLightTint, uGrade: FX.uGrade, uFoe: FX.uFoe, uInvert: FX.uInvert,
+      uShadowTint: FX.uShadowTint, uLightTint: FX.uLightTint, uGrade: FX.uGrade, uFocus: FX.uFocus, uInvert: FX.uInvert,
     });
   }
 
@@ -385,7 +415,13 @@ export class Pipeline {
   private aimSun(focus: THREE.Vector3) {
     const c = this.shadowCam;
     const d = U.uSunDir.value;
-    c.position.copy(focus).addScaledVector(d, 80);
+    const w = FX.span;
+    c.left = c.bottom = -w;
+    c.right = c.top = w;
+    c.near = 0;
+    c.far = w * 4;
+    U.uShadowPad.value = w * 0.0015;
+    c.position.copy(focus).addScaledVector(d, w * 2);
     c.up.set(0, 1, 0);
     c.lookAt(focus);
     c.updateMatrixWorld();
@@ -450,6 +486,9 @@ export class Pipeline {
       FX.uFoe.value.set(((f.x * e[0]!) / w) * 0.5 + 0.5, ((f.y * e[5]!) / w) * 0.5 + 0.5);
       U.uThin.value = (1.15 / e[5]!) / this.res.y;
     }
+    const v = FX.uFoe.value;
+    const inside = v.x > 0.25 && v.x < 0.75 && v.y > 0.2 && v.y < 0.8;
+    FX.uFocus.value.set(inside ? v.x : 0.5, inside ? v.y : 0.52);
 
     this.ink.render(r, this.inkRT);
     this.smear.render(r, this.smearRT);

@@ -118,7 +118,12 @@ def flatdoor():
         B.bbox((x - .7, .2, 1.1), (x + .7, .28, 2.4), 'glass')
         B.bbox((x - .78, .22, 1.02), (x + .78, .32, 1.1), 'pale')
     B.quad((-7, -.1, .001), (7, -.1, .001), (7, 9, .001), (-7, 9, .001), 'asphalt')
-    B.bbox((-1.05, -3.0, 0), (1.05, -2.9, 2.4), 'ink')
+    # pitch dark in there
+    B.bbox((-1.3, -3.0, 0), (1.3, -2.9, 2.6), 'ink')
+    for s in (1, -1):
+        B.bbox((min(s * 1.05, s * 1.3), -3.0, 0), (max(s * 1.05, s * 1.3), -.2, 2.6), 'ink')
+    B.bbox((-1.3, -3.0, 2.35), (1.3, -.2, 2.6), 'ink')
+    B.bbox((-1.3, -3.0, -.1), (1.3, -.1, .14), 'ink')
     reg(B, 'doorframe')
     B = MB()
     B.bbox((0, -.03, .05), (1.02, .03, 2.30), 'rust')
@@ -149,7 +154,7 @@ def punch():
         for j in range(3):
             x, z = .62 + j * .26, .36 - i * .16
             B.bbox((x - .11, .10, z - .07), (x + .11, .16, z + .05), 'slate')
-            B.box((x, .105, z + .04), (.17, .01, .14), 'cream', r=(0, (i * 7 + j * 5) % 9 - 4, 0))
+            B.box((x, .130, z + .05), (.17, .01, .14), 'cream', r=(0, (i * 7 + j * 5) % 9 - 4, 0))
     B.cyl((-1.25, .15, .95), (-1.25, .08, .95), .34, .34, 24, 'ink')
     B.cyl((-1.25, .08, .95), (-1.25, .065, .95), .30, .30, 24, 'paper')
     for i in range(12):
@@ -170,13 +175,15 @@ punch()
 # -- pickups: a second you can catch, and coffee -----------------------------------------------------------
 def tick():
     B = MB()
-    pts = [V(math.cos(TAU * i / 20) * .20, 0, math.sin(TAU * i / 20) * .20) for i in range(20)]
-    B.tube(pts, .034, 6, 'orange', closed=True)
-    B.box((0, 0, .062), (.030, .030, .135), 'orange')
-    B.box((.050, 0, -.012), (.105, .030, .030), 'orange', r=(0, 24, 0))
-    B.cyl((0, -.022, 0), (0, .022, 0), .028, .028, 8, 'orange')
+    B.cyl((0, -.030, 0), (0, .030, 0), .215, .215, 20, 'signal')
+    for y in (-.033, .033):
+        B.cyl((0, y - .004, 0), (0, y + .004, 0), .165, .165, 20, 'paper')
+        k = 1 if y > 0 else -1
+        B.box((0, y + k * .008, .058), (.034, .012, .130), 'signal')
+        B.box((.046, y + k * .008, -.010), (.105, .012, .034), 'signal', r=(0, 24, 0))
     for s in (1, -1):
-        B.ellipsoid((s * .125, 0, .215), (.060, .034, .046), 'orange', 8, 5)
+        B.ellipsoid((s * .135, 0, .220), (.066, .040, .052), 'signal', 8, 5)
+        B.cyl((s * .11, 0, -.17), (s * .15, 0, -.25), .02, .016, 5, 'signal')
     reg(B, 'tick', 45)
 
 
@@ -186,15 +193,116 @@ tick()
 def coffee():
     B = MB()
     B.cyl((0, 0, 0), (0, 0, .34), .095, .130, 14, 'paper')
-    B.cyl((0, 0, .09), (0, 0, .24), .109, .125, 14, 'orange')
+    B.cyl((0, 0, .09), (0, 0, .24), .109, .125, 14, 'signal')
     B.cyl((0, 0, .34), (0, 0, .375), .140, .135, 14, 'ink')
     B.cyl((0, 0, .375), (0, 0, .40), .112, .105, 14, 'ink')
-    B.tube([(-.02, 0, .46), (.03, 0, .54), (-.03, 0, .62), (.02, 0, .72)], [.012, .018, .016, .004], 5, 'orange')
-    B.tube([(.05, 0, .45), (.09, 0, .52), (.05, 0, .60)], [.010, .014, .004], 5, 'orange')
+    B.tube([(-.02, 0, .46), (.03, 0, .54), (-.03, 0, .62), (.02, 0, .72)], [.012, .018, .016, .004], 5, 'signal')
+    B.tube([(.05, 0, .45), (.09, 0, .52), (.05, 0, .60)], [.010, .014, .004], 5, 'signal')
     reg(B, 'coffee', 45)
 
 
 coffee()
+
+
+# -- her arm, for close-ups: the sleeve is one metre long so the game can stretch it ------------------------
+def arm():
+    ring = lambda y, rx, rz, n=12: [V(math.cos(TAU * i / n) * rx, y, math.sin(TAU * i / n) * rz) for i in range(n)]
+    B = MB()
+    rings = [(0, .072), (.10, .070), (.35, .062), (.62, .056), (.86, .052), (.93, .057), (1.0, .054)]
+    B.loft([ring(y, r, r * .94) for y, r in rings], ['blue', 'blue', 'blue', 'blue', 'bluedark', 'bluedark'])
+    reg(B, 'sleeve', 60)
+    B = MB()
+    B.loft([ring(y, rx, rz, 10) for y, rx, rz in ((-.03, .026, .022), (.0, .029, .023), (.05, .044, .021), (.10, .046, .020), (.125, .040, .016))], 'skin')
+    for i, (x, l) in enumerate(((-.033, .062), (-.011, .075), (.011, .072), (.033, .055))):
+        B.tube([(x, .11, .002), (x * 1.12, .11 + l * .55, .000), (x * 1.15, .11 + l, -.012)], [.0125, .0115, .008], 6, 'skin')
+    B.tube([(-.034, .035, -.004), (-.066, .070, -.010), (-.070, .108, -.018)], [.0145, .0125, .009], 6, 'skin')
+    reg(B, 'hand', 60)
+
+
+arm()
+
+
+def brush():
+    B = MB()
+    B.rbox((0, 0, 0), (.012, .15, .010), 'orange', .003)
+    B.box((0, .085, .012), (.012, .030, .018), 'paper')
+    reg(B, 'brush')
+
+
+brush()
+
+
+# -- doors ------------------------------------------------------------------------------------------------
+def busdoor():
+    """The kerb-side doorway of the bus, folded open, with all the light in the world inside."""
+    B = MB()
+    B.bbox((-.02, -.64, .42), (.05, .64, 2.50), 'lamp')
+    for s in (1, -1):
+        B.bbox((.0, min(s * .64, s * .72), .38), (.42, max(s * .64, s * .72), 2.52), 'char')
+        B.bbox((.08, min(s * .63, s * .73), .62), (.36, max(s * .63, s * .73), 2.38), 'glass')
+    B.bbox((.0, -.72, .32), (.30, .72, .42), 'steel')
+    B.bbox((.0, -.74, 2.50), (.12, .74, 2.64), 'ink')
+    B.tube([(.12, .50, .5), (.12, .50, 2.4)], .022, 6, 'paper')
+    # there is, as ever, no room
+    for y, h, w in ((-.42, 1.66, .17),):
+        B.ellipsoid((.05, y, .45 + h - .14), (.05, .105, .135), 'ink', 10, 7)
+        B.rbox((.04, y, .45 + (h - .30) / 2), (.08, w * 2, h - .30), 'ink', .03)
+    reg(B, 'busdoor')
+
+
+busdoor()
+
+
+def mdoor():
+    """Metro doors from the inside, looking out at the platform. +Y is into the carriage."""
+    B = MB()
+    H, W = 2.02, .80
+    for s in (1, -1):
+        a, b = sorted((s * W, s * 5.0))
+        B.bbox((a, -.10, .0), (b, .06, 2.9), 'pale')
+        a, b = sorted((s * W, s * (W + .09)))
+        B.bbox((a, -.12, .0), (b, .10, H + .06), 'steel')
+        # a window, then the end of a bench with people already on it
+        a, b = sorted((s * 1.75, s * 4.6))
+        B.bbox((a, .05, 1.02), (b, .075, 1.92), 'ink')
+        B.bbox((a + .06, .07, 1.08), (b - .06, .085, 1.86), 'glass')
+        a, b = sorted((s * 1.35, s * 5.0))
+        B.rbox(((a + b) / 2, .34, .40), (b - a, .56, .10), 'busblue', .03)
+        B.rbox(((a + b) / 2, .13, .72), (b - a, .10, .54), 'busblue', .03)
+        B.tube([(s * 1.22, .30, .0), (s * 1.22, .30, 2.6)], .024, 7, 'paper')
+        B.tube([(s * 1.22, .30, .95), (s * 1.22, .62, .95), (s * 1.22, .62, .30)], .020, 6, 'paper')
+    B.bbox((-W - .09, -.12, H), (W + .09, .08, 2.9), 'pale')
+    B.bbox((-1.7, .06, H + .16), (1.7, .10, H + .62), 'paper')
+    B.bbox((-1.55, .098, H + .37), (1.55, .106, H + .405), 'red')
+    for i in range(12):
+        x = -1.5 + i * 3.0 / 11
+        B.cyl((x, .10, H + .387), (x, .112, H + .387), .036, .036, 10, 'ink')
+        B.box((x, .108, H + .27), (.02, .004, .10), 'char')
+    B.merge(text('下一站  上班', .15, .004, 'ink', Matrix.Translation((0, .104, H + .52)) @ rot(90, 0, 180)))
+    for x in (-.5, .5):
+        B.rbox((x, .08, H + .085), (.12, .05, .06), 'red', .015)
+    B.bbox((-6, -.10, 2.9), (6, 5.5, 3.0), 'slate')
+    B.bbox((-6, 1.4, 2.86), (6, 1.75, 2.9), 'lamp')
+    B.bbox((-6, -.12, -.06), (6, 5.5, .0), 'slate')
+    B.bbox((-W, -.14, -.02), (W, .10, .012), 'steel')
+    reg(B, 'mdoor_frame')
+    # one leaf, hinged nowhere: x runs from the closing edge at 0 outwards
+    B = MB()
+    y0, y1 = -.055, -.01
+    B.bbox((.0, y0, .0), (.16, y1, H), 'fog')
+    B.bbox((.62, y0, .0), (.82, y1, H), 'fog')
+    B.bbox((.16, y0, .0), (.62, y1, .92), 'fog')
+    B.bbox((.16, y0, 1.74), (.62, y1, H), 'fog')
+    B.bbox((-.022, y0 + .008, .0), (.004, y1 - .008, H), 'ink')
+    for a, b in (((.15, .90), (.63, .94)), ((.15, 1.72), (.63, 1.76)), ((.14, .90), (.18, 1.76)), ((.60, .90), (.64, 1.76))):
+        B.bbox((a[0], y0 - .004, a[1]), (b[0], y1 + .006, b[1]), 'char')
+    B.cyl((.39, y1, 1.36), (.39, y1 + .006, 1.36), .0, .0, 3, 'red')
+    B.bbox((.24, y1, .62), (.54, y1 + .006, .82), 'paper')
+    B.bbox((.27, y1 + .004, .70), (.51, y1 + .009, .74), 'red')
+    reg(B, 'mdoor_leaf')
+
+
+mdoor()
 
 
 # -- title -----------------------------------------------------------------------------------------------
@@ -208,9 +316,10 @@ def title():
             B.prism(p, -D / 2, D / 2, 'orange', axis='y')
         return B
     r = lambda x0, z0, x1, z1: [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
-    W = 5.0
+    W = 5.6
     glyph = {
-        'R': [r(0, 0, T, H), r(T, H - T, W - .5, H), r(W - T, H * .40 + .3, W, H - .5), r(T, H * .40, W - .5, H * .40 + 1.15), [(T + .2, H * .40), (W - T - .35, 0), (W + .15, 0), (T + 2.35, H * .40)]],
+        # stem, bowl with a wide open counter, and a leg that kicks out like hers
+        'R': [r(0, 0, T, H), r(T, H - 1.45, W - .7, H), [(W - 1.75, 3.5), (W - .7, 2.55), (W, 3.3), (W, H - .7), (W - .7, H), (W - 1.75, H - 1.45)], r(T, 2.55, W - 1.75, 3.75), [(W - 3.35, 2.55), (W - 1.55, 0), (W + .55, 0), (W - 1.35, 2.75)]],
         'U': [r(0, .5, T, H), r(W - T, .5, W, H), r(.5, 0, W - .5, T)],
         'N': [r(0, 0, T, H), r(W - T, 0, W, H), [(T, H), (T, H - 2.7), (W - T, 0), (W - T, 2.7)]],
         'E': [r(0, 0, T, H), r(T, H - 1.6, W - .3, H), r(T, H / 2 - .75, W - .8, H / 2 + .75), r(T, 0, W - .3, 1.6)],
@@ -250,6 +359,16 @@ if out:
     preview(os.path.join(out, 'cut_punch.png'), (-.5, -2.4, .25), (.1, 0, .1), lens=35, res=(640, 480))
     only(['title'])
     preview(os.path.join(out, 'cut_title.png'), (0, -60, 12), (0, 0, 3.4), lens=50, res=(900, 300))
+    only(['sleeve', 'hand', 'card'])
+    D['hand'].location = (0, 1.02, 0)
+    D['card'].location = (0, 1.24, 0)
+    D['card'].rotation_euler = (math.radians(90), 0, 0)
+    preview(os.path.join(out, 'cut_arm.png'), (.9, .3, .7), (0, .75, 0), lens=45, res=(640, 400))
+    only(['busdoor'])
+    preview(os.path.join(out, 'cut_busdoor.png'), (3.4, -1.0, 1.6), (0, 0, 1.4), lens=35, res=(480, 480))
+    only(['mdoor_frame', 'mdoor_leaf'])
+    D['mdoor_leaf'].location = (.35, 0, 0)
+    preview(os.path.join(out, 'cut_mdoor.png'), (.4, 4.2, 1.2), (0, 0, 1.2), lens=24, res=(640, 400))
     only(['tick', 'coffee'])
     D['coffee'].location = (.7, 0, -.2)
     preview(os.path.join(out, 'cut_pick.png'), (.3, -2.2, .3), (.3, 0, .08), lens=50, res=(640, 400))

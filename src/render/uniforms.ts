@@ -12,11 +12,12 @@ export const hex = (h: string) => {
   return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 };
 
-/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 2 = gives off light, 3 = glass. */
+/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 2 = gives off light, 3 = glass, 4 = pickups: flat, bright, never lost in the fog. */
 const KIND: Partial<Record<PaletteName, number>> = {
   orange: 1, orangedark: 1, blue: 1, bluedark: 1, skin: 1, blush: 1,
   lamp: 2, screen: 2, glasslit: 2,
   glass: 3,
+  signal: 4,
 };
 
 export const PAL = PALETTE_NAMES.map((n) => {
@@ -50,6 +51,7 @@ export const U = {
   /** Crowd lean from the train: x sideways, y fore-aft, z jitter */
   uSway: u(new THREE.Vector3()),
   uShadowMap: u(null as THREE.Texture | null),
+  uShadowPad: { value: 0.05 },
   uShadowMat: u(new THREE.Matrix4()),
   uShadowAmt: u(1),
   /** Half a pixel per metre of depth: keeps cables and twigs from breaking up into dashes. */

@@ -441,6 +441,41 @@ def ledge():
 
 ledge()
 
+def bulkhead():
+    """Closes off the hall either side of a stairway."""
+    B = MB()
+    for x0, x1 in ((-9.7, -4.2), (4.2, 6.8)):
+        B.bbox((x0, 0, -1.2), (x1, .2, 3.9), 'pale')
+        for z in (1.05, 2.0, 2.95):
+            B.bbox((x0, -.02, z), (x1, .0, z + .02), 'steel')
+        B.bbox((x0, -.03, 0), (x1, 0, .16), 'char')
+    B.bbox((-4.4, -.12, 2.78), (4.4, .1, 3.7), 'ink')
+    B.merge(text('5 号线  往 上班 方向', .50, .012, 'lamp', Matrix.Translation((0, -.125, 3.24)) @ FACE_BACK, bold=0))
+    B.bbox((-4.2, -.13, 2.80), (4.2, -.12, 2.86), 'tactile')
+    B.bbox((5.0, -.05, .9), (6.4, -.0, 2.3), 'screen')
+    B.merge(text('快', .9, .01, 'ink', Matrix.Translation((5.7, -.055, 1.6)) @ FACE_BACK))
+    return reg(B, 'bulkhead', None)
+
+
+bulkhead()
+
+
+def carpet():
+    """Somebody is moving house by metro. The roll spans the whole carriage at chin height: slide."""
+    B = MB()
+    n = 14
+    for k, (r, c) in enumerate(((.200, 'brick'), (.150, 'cream'), (.100, 'brick'), (.05, 'cream'))):
+        B.cyl((-2.30 - k * .006, 0, 1.40), (2.30 + k * .006, 0, 1.40), r, r, n, c)
+    for x in (-1.9, -.65, .65, 1.9):
+        B.cyl((x - .03, 0, 1.40), (x + .03, 0, 1.40), .208, .208, n, 'ochre')
+    for i in range(9):
+        x = -1.75 + i * .44
+        B.box((x, -.17, 1.33), (.16, .06, .10), 'rust', r=(38, 0, 0))
+    return reg(B, 'carpet', 40)
+
+
+carpet()
+
 for o, t in KIT:
     print('%-12s %6d tris' % (o.name, t))
 export('transit.glb', [o for o, _ in KIT])
@@ -461,11 +496,11 @@ if out:
     D['traincar'].location = (-6.6, 2, 0)
     preview(os.path.join(out, 'tr_platform.png'), (0, -7.5, 1.9), (-.4, 3, 1.35), lens=17, res=(1000, 560))
     x = 0
-    names = ['gate', 'suitcases', 'wetfloor', 'belt', 'lowsign', 'vending', 'trolley', 'gangway']
+    names = ['gate', 'suitcases', 'wetfloor', 'belt', 'lowsign', 'vending', 'trolley', 'carpet']
     only(names)
     for n in names:
         D[n].location = (x, 0, 0)
         x += 2.9
     preview(os.path.join(out, 'tr_obstacles.png'), (x / 2 - 1.4, -15, 3.4), (x / 2 - 1.4, 0, 1.1), lens=28, res=(1500, 460))
-    only(['stairs'])
+    only(['stairs', 'bulkhead'])
     preview(os.path.join(out, 'tr_stairs.png'), (0, -6, 2.6), (0, 6, -2), lens=20, res=(800, 560))

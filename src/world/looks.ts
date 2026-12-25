@@ -1,9 +1,9 @@
-import * as THREE from 'three';
 import { FX } from '../render/Pipeline';
 import { hex, U } from '../render/uniforms';
 
 /** The colour script: one entry per place, nudged by weather as the days go on. */
 export interface Look {
+  /** Direction towards the sun. */
   sun: [number, number, number];
   lit: [number, number, number];
   shade: [number, number, number];
@@ -25,15 +25,78 @@ export interface Look {
   shadow: number;
 }
 
+const street: Look = {
+  sun: [0.3, 0.66, 0.4], lit: [1.24, 1.17, 1.0], shade: [0.6, 0.68, 0.73], bounce: [0.06, 0.06, 0.055],
+  horizon: '#d5d6c6', zenith: '#7d959c', glow: '#fdf2d2', fog: [0.0088, 1.55, 0.97, 0.012],
+  line: [1, 0.95, 1.5, 0.3], grade: [0.66, 1.12, 0.03, 0.42], shadowTint: '#20303a', lightTint: '#f8eed4', hatch: 1, cloud: 0.7, lamps: 0, shadow: 0.96,
+};
+
 export const LOOKS = {
-  street: {
-    sun: [0.30, 0.66, 0.40], lit: [1.24, 1.17, 1.0], shade: [0.60, 0.68, 0.73], bounce: [0.06, 0.06, 0.055],
-    horizon: '#d5d6c6', zenith: '#7d959c', glow: '#fdf2d2', fog: [0.0088, 1.55, 0.97, 0.012],
-    line: [1, 0.95, 1.5, 0.3], grade: [0.66, 1.12, 0.03, 0.42], shadowTint: '#20303a', lightTint: '#f8eed4', hatch: 1, cloud: 0.7, lamps: 0.0, shadow: 0.96,
+  street,
+  bike: { ...street, sun: [-0.42, 0.52, 0.5], lit: [1.32, 1.2, 0.98], shade: [0.56, 0.65, 0.72], horizon: '#dcd9c4' },
+  bus: {
+    sun: [0.84, 0.42, -0.2], lit: [1.42, 1.28, 1.02], shade: [0.62, 0.69, 0.74], bounce: [0.05, 0.05, 0.05],
+    horizon: '#dddccb', zenith: '#8ea3a8', glow: '#fff3d6', fog: [0.0105, 1.5, 0.96, 0.0],
+    line: [1, 0.95, 1.5, 0.5], grade: [0.62, 1.15, 0.02, 0.5], shadowTint: '#1c2b35', lightTint: '#f8eed4', hatch: 1, cloud: 0.6, lamps: 0.85, shadow: 1,
+  },
+  station: {
+    sun: [0.25, 0.9, 0.3], lit: [1.05, 1.03, 0.96], shade: [0.7, 0.76, 0.78], bounce: [0.03, 0.035, 0.035],
+    horizon: '#a9b6b3', zenith: '#5d7076', glow: '#c9d0c4', fog: [0.0125, 1.5, 0.95, 0.0],
+    line: [1, 0.95, 1.5, 0.4], grade: [0.5, 1.2, 0.01, 0.55], shadowTint: '#1a2930', lightTint: '#eef0dc', hatch: 1.05, cloud: 0, lamps: 1, shadow: 1,
+  },
+  train: {
+    sun: [-0.84, 0.44, 0.16], lit: [1.46, 1.29, 1.0], shade: [0.5, 0.57, 0.63], bounce: [0.04, 0.045, 0.05],
+    horizon: '#dedbc9', zenith: '#8fa4a9', glow: '#fff2d2', fog: [0.0135, 1.45, 0.96, 0.0],
+    line: [1.05, 0.96, 1.6, 0.62], grade: [0.56, 1.2, 0.0, 0.6], shadowTint: '#17232c', lightTint: '#faeed0', hatch: 1.1, cloud: 0.5, lamps: 0.8, shadow: 1,
+  },
+  office: {
+    sun: [-0.93, 0.25, 0.26], lit: [1.36, 1.26, 1.05], shade: [0.72, 0.78, 0.8], bounce: [0.04, 0.045, 0.045],
+    horizon: '#cdd5cf', zenith: '#a0b0b0', glow: '#f6f2df', fog: [0.0125, 1.5, 0.95, 0.0],
+    line: [1, 0.95, 1.5, 0.35], grade: [0.52, 1.14, 0.03, 0.42], shadowTint: '#22323a', lightTint: '#f4f1df', hatch: 0.95, cloud: 0, lamps: 1, shadow: 1,
+  },
+  bedroom: {
+    sun: [0.62, 0.42, 0.62], lit: [1.45, 1.27, 0.98], shade: [0.34, 0.41, 0.47], bounce: [0.03, 0.035, 0.04],
+    horizon: '#2a353c', zenith: '#1a2228', glow: '#2a353c', fog: [0.004, 1.4, 0.5, 0.0],
+    line: [1.25, 1, 2.2, 0.75], grade: [0.55, 1.18, 0.0, 0.7], shadowTint: '#131d24', lightTint: '#faeccd', hatch: 1.15, cloud: 0, lamps: 0, shadow: 1,
+  },
+  clockin: {
+    sun: [-0.42, 0.5, 0.76], lit: [1.12, 1.05, 0.9], shade: [0.46, 0.53, 0.57], bounce: [0.03, 0.035, 0.035],
+    horizon: '#39454b', zenith: '#262f35', glow: '#39454b', fog: [0.004, 1.4, 0.5, 0.0],
+    line: [1.2, 1, 1.8, 0.5], grade: [0.56, 1.18, 0.0, 0.6], shadowTint: '#17242c', lightTint: '#f4ecd6', hatch: 1.1, cloud: 0, lamps: 1, shadow: 1,
+  },
+  stairwell: {
+    sun: [0.45, 0.8, 0.3], lit: [1.25, 1.15, 0.95], shade: [0.5, 0.57, 0.61], bounce: [0.03, 0.03, 0.03],
+    horizon: '#39454b', zenith: '#262f35', glow: '#39454b', fog: [0.022, 1.5, 0.9, 0.0],
+    line: [1.2, 1, 2, 0.65], grade: [0.5, 1.22, 0.0, 0.7], shadowTint: '#121b21', lightTint: '#f5ead0', hatch: 1.15, cloud: 0, lamps: 0, shadow: 1,
+  },
+  title: {
+    sun: [0.62, 0.42, 0.3], lit: [1.12, 1.07, 0.95], shade: [0.5, 0.58, 0.64], bounce: [0.04, 0.045, 0.045],
+    horizon: '#cfd2c7', zenith: '#7f949b', glow: '#f7efd6', fog: [0.0036, 1.7, 0.97, 0.004],
+    line: [0.95, 0.9, 1.6, 0.2], grade: [0.6, 1.12, 0.03, 0.45], shadowTint: '#26353d', lightTint: '#f8eed4', hatch: 0.9, cloud: 0.7, lamps: 0, shadow: 1,
   },
 } satisfies Record<string, Look>;
 
 export type LookName = keyof typeof LOOKS;
+
+export type Weather = 'clear' | 'smog' | 'rain' | 'snow' | 'sand';
+
+const mix3 = (a: readonly number[], k: readonly number[]) => a.map((v, i) => v * k[i]!) as [number, number, number];
+
+/** What the sky is doing today. Only touches places where you can see it. */
+export function weathered(l: Look, w: Weather): Look {
+  switch (w) {
+    case 'smog':
+      return { ...l, lit: mix3(l.lit, [0.86, 0.85, 0.84]), shade: mix3(l.shade, [1.1, 1.07, 1.0]), horizon: '#c3beaa', zenith: '#a9a797', glow: '#e4d9b8', fog: [l.fog[0] * 1.55, 1.35, 0.98, l.fog[3]], cloud: 0.2, shadow: l.shadow * 0.55 };
+    case 'rain':
+      return { ...l, lit: mix3(l.lit, [0.74, 0.79, 0.85]), shade: mix3(l.shade, [0.9, 0.95, 1.0]), horizon: '#a8b2b3', zenith: '#5f7078', glow: '#b9c2bf', fog: [l.fog[0] * 1.3, 1.4, 0.98, l.fog[3]], grade: [0.55, 1.2, 0.0, 0.55], cloud: 1, shadow: l.shadow * 0.3 };
+    case 'snow':
+      return { ...l, lit: mix3(l.lit, [0.98, 1.0, 1.06]), shade: mix3(l.shade, [1.16, 1.17, 1.18]), horizon: '#dde2e0', zenith: '#aab8bd', glow: '#eef0ea', fog: [l.fog[0] * 1.35, 1.4, 0.98, l.fog[3]], cloud: 0.4, shadow: l.shadow * 0.5 };
+    case 'sand':
+      return { ...l, lit: mix3(l.lit, [1.02, 0.92, 0.7]), shade: mix3(l.shade, [1.05, 0.92, 0.72]), horizon: '#c9a868', zenith: '#a5864f', glow: '#e0bf7c', fog: [l.fog[0] * 1.6, 1.3, 0.97, l.fog[3]], lightTint: '#f0dcae', shadowTint: '#33291e', cloud: 0.3, shadow: l.shadow * 0.6 };
+    default:
+      return l;
+  }
+}
 
 export function applyLook(l: Look) {
   U.uSunDir.value.set(...l.sun).normalize();
@@ -53,5 +116,3 @@ export function applyLook(l: Look) {
   FX.uLightTint.value.copy(hex(l.lightTint));
   FX.uCloud.value = l.cloud;
 }
-
-export const flat = (h: string) => new THREE.Color(h);

@@ -83,6 +83,12 @@ export class Hero {
     return this.clip;
   }
 
+  /** Position in the current clip, 0..1 */
+  get phase() {
+    const d = this.duration(this.clip);
+    return (((this.time % d) + d) % d) / d;
+  }
+
   snap() {
     for (const k of this.weights.keys()) this.weights.set(k, k === this.clip ? 1 : 0);
     this.scarf.reset();

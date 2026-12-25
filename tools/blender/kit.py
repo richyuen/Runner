@@ -223,7 +223,7 @@ class MB:
             slot[n] = i
         for poly, mt in zip(me.polygons, self.m):
             poly.material_index = slot[mt]
-            poly.use_smooth = True
+            poly.use_smooth = smooth is not None
         me.update()
         me.validate(clean_customdata=False)
         if smooth is not None:
@@ -314,6 +314,24 @@ def empty(name, loc=(0, 0, 0), parent=None):
     if parent is not None:
         e.parent = parent
     return e
+
+
+def lod(kit, ratios):
+    """Adds a decimated '<name>_lo' next to each listed prop, for the distance and for shadows."""
+    out = []
+    for ob, tris in kit:
+        r = ratios.get(ob.name)
+        if not r:
+            continue
+        lo = ob.copy()
+        lo.data = ob.data.copy()
+        lo.name = ob.name + '_lo'
+        bpy.context.scene.collection.objects.link(lo)
+        mod = lo.modifiers.new('d', 'DECIMATE')
+        mod.ratio = r
+        lo.hide_render = True
+        out.append((lo, int(tris * r)))
+    return out
 
 
 def export(path, objects=None, animations=False):

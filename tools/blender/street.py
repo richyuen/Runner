@@ -878,7 +878,7 @@ bike_rack()
 for o, t in KIT:
     print('%-14s %6d tris' % (o.name, t))
 print('TOTAL', sum(t for _, t in KIT))
-export('street.glb', [o for o, _ in KIT])
+export('street.glb', [o for o, _ in KIT + lod(KIT, {'bike_row': .16, 'facade_a': .34, 'facade_b': .34, 'facade_c': .34, 'facade_d': .34, 'tree_a': .5, 'tree_b': .5, 'tower_a': .4, 'tower_b': .4})])
 
 out = arg('preview')
 if out:

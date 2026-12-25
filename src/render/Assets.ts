@@ -21,6 +21,10 @@ export class Assets {
     return gltf;
   }
 
+  has(name: string) {
+    return this.geo.has(name);
+  }
+
   get(name: string) {
     const g = this.geo.get(name);
     if (!g) throw new Error(`Missing asset "${name}"`);

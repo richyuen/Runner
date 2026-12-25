@@ -212,7 +212,7 @@ KIT.append((R_.obj('rider', 42), R_.tris))
 
 for o, t in KIT:
     print('%-8s %5d tris' % (o.name, t))
-export('people.glb', [o for o, _ in KIT])
+export('people.glb', [o for o, _ in KIT + lod(KIT, {o.name: .24 for o, _ in KIT})])
 
 out = arg('preview')
 if out:
