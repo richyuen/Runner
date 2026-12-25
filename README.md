@@ -8,7 +8,7 @@ The look and the pace come from the first minute of [this animated short](https:
 
 ## Play
 
-**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. It loads about 10 MB the first time.
+**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. The first visit loads about 3 MB.
 
 To run it on your own computer you need [Node](https://nodejs.org) 20.19 or newer. The models are already built, so you do not need Blender.
 
