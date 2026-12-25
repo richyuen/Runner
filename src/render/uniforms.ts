@@ -1,0 +1,57 @@
+import * as THREE from 'three';
+import palette from './palette.json';
+import { makeBristle, makeHatch, makeNoise } from './textures';
+
+export type PaletteName = keyof typeof palette;
+export const PALETTE_NAMES = Object.keys(palette) as PaletteName[];
+export const PALETTE_INDEX = Object.fromEntries(PALETTE_NAMES.map((n, i) => [n, i])) as Record<PaletteName, number>;
+
+/** Colours are handled as display values throughout: this is paint on paper, not light. */
+export const hex = (h: string) => {
+  const n = parseInt(h.slice(1), 16);
+  return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+};
+
+/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 2 = gives off light, 3 = glass. */
+const KIND: Partial<Record<PaletteName, number>> = {
+  orange: 1, orangedark: 1, blue: 1, bluedark: 1, skin: 1, blush: 1,
+  lamp: 2, screen: 2, glasslit: 2,
+  glass: 3,
+};
+
+export const PAL = PALETTE_NAMES.map((n) => {
+  const c = hex(palette[n]);
+  return new THREE.Vector4(c.x, c.y, c.z, KIND[n] ?? 0);
+});
+
+const u = <T>(value: T) => ({ value });
+
+/** Shared by every material, so one write per frame updates the whole world. */
+export const U = {
+  uTime: u(0),
+  uBoil: u(new THREE.Vector2()),
+  uPal: u(PAL),
+  uNoise: u(makeNoise() as THREE.Texture),
+  uHatch: u(makeHatch() as THREE.Texture),
+  uBristle: u(makeBristle() as THREE.Texture),
+  uSunDir: u(new THREE.Vector3(0.45, 0.6, -0.55).normalize()),
+  uLit: u(new THREE.Vector3(1.1, 1.05, 0.93)),
+  uShade: u(new THREE.Vector3(0.5, 0.57, 0.62)),
+  uBounce: u(new THREE.Vector3(0.05, 0.05, 0.045)),
+  uHorizon: u(hex('#cfd2c4')),
+  uZenith: u(hex('#7f9399')),
+  uSunGlow: u(hex('#fbeecb')),
+  /** x: density, y: curve, z: maximum, w: height falloff */
+  uFog: u(new THREE.Vector4(0.0075, 1.5, 0.96, 0.02)),
+  /** x: sideways curve, y: vertical curve, z: flat distance ahead, w: player z */
+  uBend: u(new THREE.Vector4(0, 0, 8, 0)),
+  uHatchAmt: u(1),
+  uGlow: u(1),
+  /** Crowd lean from the train: x sideways, y fore-aft, z jitter */
+  uSway: u(new THREE.Vector3()),
+  uShadowMap: u(null as THREE.Texture | null),
+  uShadowMat: u(new THREE.Matrix4()),
+  uShadowAmt: u(1),
+  /** Half a pixel per metre of depth: keeps cables and twigs from breaking up into dashes. */
+  uThin: u(0.001),
+};

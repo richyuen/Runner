@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "setup:blender": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/setup-blender.ps1",
+    "assets": "node tools/build-assets.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

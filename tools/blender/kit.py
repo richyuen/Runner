@@ -1,0 +1,386 @@
+"""Shared mesh-building helpers for every asset script.
+
+Conventions
+  * metres, Z up, and +Y is the direction of travel (it becomes -Z in three.js).
+  * colours are palette names from src/render/palette.json. Each becomes a material called
+    P_<name>; the game maps that name to a palette slot, so assets can be re-graded at runtime.
+"""
+import bpy, json, math, os, random, sys
+from mathutils import Vector, Matrix, Euler
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+OUT = os.path.join(ROOT, 'public', 'assets')
+PALETTE = json.load(open(os.path.join(ROOT, 'src', 'render', 'palette.json')))
+TAU = math.tau
+
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def _lin(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def material(name):
+    key = 'P_' + name
+    m = bpy.data.materials.get(key)
+    if m:
+        return m
+    h = PALETTE[name].lstrip('#')
+    rgb = [_lin(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4)]
+    m = bpy.data.materials.new(key)
+    m.diffuse_color = (*rgb, 1)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes.get('Principled BSDF')
+    bsdf.inputs['Base Color'].default_value = (*rgb, 1)
+    bsdf.inputs['Roughness'].default_value = 0.9
+    return m
+
+
+def V(*a):
+    return Vector(a[0]) if len(a) == 1 else Vector(a)
+
+
+def rot(rx=0, ry=0, rz=0):
+    return Euler((math.radians(rx), math.radians(ry), math.radians(rz)), 'XYZ').to_matrix().to_4x4()
+
+
+def xf(loc=(0, 0, 0), r=(0, 0, 0), s=(1, 1, 1)):
+    if isinstance(s, (int, float)):
+        s = (s, s, s)
+    return Matrix.Translation(V(loc)) @ rot(*r) @ Matrix.Diagonal((*s, 1))
+
+
+class MB:
+    """Accumulates geometry; every primitive takes a palette colour and optional bone weights."""
+
+    def __init__(self):
+        self.v, self.f, self.m, self.w = [], [], [], []
+
+    # -- core -------------------------------------------------------------
+    def add(self, verts, faces, mat, weights=None, m=None):
+        base = len(self.v)
+        for i, p in enumerate(verts):
+            p = V(p)
+            self.v.append(m @ p if m is not None else p)
+            w = weights(p) if callable(weights) else weights
+            self.w.append(w)
+        for f in faces:
+            self.f.append([base + i for i in f])
+            self.m.append(mat)
+        return self
+
+    def merge(self, other, m=None, weights=None):
+        base = len(self.v)
+        flip = m is not None and m.determinant() < 0
+        for p, w in zip(other.v, other.w):
+            self.v.append(m @ p if m is not None else p.copy())
+            self.w.append(weights if weights is not None else w)
+        for f, mt in zip(other.f, other.m):
+            idx = [base + i for i in f]
+            self.f.append(idx[::-1] if flip else idx)
+            self.m.append(mt)
+        return self
+
+    # -- primitives ---------------------------------------------------------
+    def box(self, c, s, mat, r=(0, 0, 0), taper=1.0, weights=None, m=None):
+        """Box centred on c. `taper` scales the top face (number or (x, y))."""
+        tx, ty = taper if isinstance(taper, tuple) else (taper, taper)
+        x, y, z = s[0] / 2, s[1] / 2, s[2] / 2
+        pts = [(-x, -y, -z), (x, -y, -z), (x, y, -z), (-x, y, -z),
+               (-x * tx, -y * ty, z), (x * tx, -y * ty, z), (x * tx, y * ty, z), (-x * tx, y * ty, z)]
+        t = Matrix.Translation(V(c)) @ rot(*r)
+        if m is not None:
+            t = m @ t
+        faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+        return self.add([t @ V(p) for p in pts], faces, mat, weights)
+
+    def bbox(self, a, b, mat, **k):
+        """Box from its min and max corners."""
+        a, b = V(a), V(b)
+        return self.box((a + b) / 2, b - a, mat, **k)
+
+    def rbox(self, c, s, mat, bevel=0.03, r=(0, 0, 0), weights=None, m=None):
+        """Box with chamfered vertical edges and a chamfered rim - reads much better in ink."""
+        x, y, z = s[0] / 2, s[1] / 2, s[2] / 2
+        b = min(bevel, x * 0.95, y * 0.95, z * 0.95)
+
+        def loop(ix, iy, h):
+            X, Y = x - ix, y - iy
+            return [(-X + b, -Y, h), (X - b, -Y, h), (X, -Y + b, h), (X, Y - b, h),
+                    (X - b, Y, h), (-X + b, Y, h), (-X, Y - b, h), (-X, -Y + b, h)]
+        rings = [loop(b, b, -z), loop(0, 0, -z + b), loop(0, 0, z - b), loop(b, b, z)]
+        t = Matrix.Translation(V(c)) @ rot(*r)
+        if m is not None:
+            t = m @ t
+        return self.loft([[t @ V(p) for p in ring] for ring in rings], mat, weights=weights)
+
+    def quad(self, a, b, c, d, mat, weights=None):
+        return self.add([a, b, c, d], [(0, 1, 2, 3)], mat, weights)
+
+    def prism(self, poly, lo, hi, mat, axis='z', weights=None, m=None):
+        """Extrude a CCW polygon along an axis. axis='x' takes (y, z) points, 'y' takes (x, z)."""
+        n = len(poly)
+
+        def P(p, h):
+            return {'z': (p[0], p[1], h), 'x': (h, p[0], p[1]), 'y': (p[0], h, p[1])}[axis]
+        vs = [P(p, lo) for p in poly] + [P(p, hi) for p in poly]
+        fs = [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))]
+        fs += [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)]
+        if axis == 'y':
+            fs = [f[::-1] for f in fs]
+        if m is not None:
+            vs = [m @ V(p) for p in vs]
+        return self.add(vs, fs, mat, weights)
+
+    def loft(self, rings, mat, caps=(True, True), closed=True, weights=None, m=None):
+        """Skin consecutive rings of equal length. `mat` may be a list, one entry per band."""
+        if m is not None:
+            rings = [[m @ V(p) for p in ring] for ring in rings]
+        n = len(rings[0])
+        base = len(self.v)
+        for ri, ring in enumerate(rings):
+            for p in ring:
+                p = V(p)
+                self.v.append(p)
+                if callable(weights):
+                    self.w.append(weights(p))
+                elif isinstance(weights, list):
+                    self.w.append(weights[ri])
+                else:
+                    self.w.append(weights)
+        mats = mat if isinstance(mat, list) else [mat] * (len(rings) - 1)
+        for r in range(len(rings) - 1):
+            for i in range(n if closed else n - 1):
+                j = (i + 1) % n
+                self.f.append([base + r * n + i, base + r * n + j, base + (r + 1) * n + j, base + (r + 1) * n + i])
+                self.m.append(mats[r])
+        if closed and caps[0]:
+            self.f.append([base + i for i in range(n - 1, -1, -1)])
+            self.m.append(mats[0])
+        if closed and caps[1]:
+            self.f.append([base + (len(rings) - 1) * n + i for i in range(n)])
+            self.m.append(mats[-1])
+        return self
+
+    def cyl(self, a, b, r0, r1=None, seg=8, mat='ink', caps=(True, True), weights=None, m=None):
+        r1 = r0 if r1 is None else r1
+        a, b = V(a), V(b)
+        rings = [circle(a, b - a, r0, seg), circle(b, b - a, r1, seg)]
+        if m is not None:
+            rings = [[m @ p for p in ring] for ring in rings]
+        return self.loft(rings, mat, caps, weights=weights)
+
+    def tube(self, pts, r, seg=6, mat='ink', closed=False, weights=None, m=None):
+        """Sweep a circle along a polyline. `r` may be a list, one radius per point."""
+        pts = [V(p) for p in pts]
+        n = len(pts)
+        rad = r if isinstance(r, list) else [r] * n
+        rings, up = [], None
+        for i, p in enumerate(pts):
+            prv = pts[(i - 1) % n] if (closed or i) else p
+            nxt = pts[(i + 1) % n] if (closed or i < n - 1) else p
+            d = (nxt - prv).normalized()
+            if up is None:
+                up = V(0, 0, 1) if abs(d.z) < 0.9 else V(1, 0, 0)
+            sx = up.cross(d)
+            sx = sx.normalized() if sx.length > 1e-6 else V(1, 0, 0)
+            up = d.cross(sx).normalized()
+            rings.append([p + (sx * math.cos(TAU * k / seg) + up * math.sin(TAU * k / seg)) * rad[i] for k in range(seg)])
+        if m is not None:
+            rings = [[m @ p for p in ring] for ring in rings]
+        if closed:
+            rings.append([p.copy() for p in rings[0]])
+        return self.loft(rings, mat, (not closed, not closed), weights=weights)
+
+    def ellipsoid(self, c, r, mat, seg=12, rings=7, rm=None, weights=None):
+        c = V(c)
+        rr = V(r) if not isinstance(r, (int, float)) else V(r, r, r)
+        out = []
+        for i in range(rings + 1):
+            t = math.pi * i / rings
+            t = min(max(t, 0.12), math.pi - 0.12)
+            ring = []
+            for k in range(seg):
+                p = V(math.sin(t) * math.cos(TAU * k / seg) * rr.x, math.sin(t) * math.sin(TAU * k / seg) * rr.y, -math.cos(t) * rr.z)
+                ring.append(c + (rm @ p if rm is not None else p))
+            out.append(ring)
+        return self.loft(out, mat, weights=weights)
+
+    def disc(self, c, n, r, mat, seg=12, weights=None):
+        ring = circle(V(c), V(n), r, seg)
+        return self.add(ring, [tuple(range(seg))], mat, weights)
+
+    # -- output ---------------------------------------------------------------
+    def obj(self, name, smooth=38, parent=None):
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([tuple(p) for p in self.v], [], self.f)
+        names = sorted(set(self.m))
+        slot = {}
+        for i, n in enumerate(names):
+            me.materials.append(material(n))
+            slot[n] = i
+        for poly, mt in zip(me.polygons, self.m):
+            poly.material_index = slot[mt]
+            poly.use_smooth = True
+        me.update()
+        me.validate(clean_customdata=False)
+        if smooth is not None:
+            me.set_sharp_from_angle(angle=math.radians(smooth))
+        ob = bpy.data.objects.new(name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        if parent is not None:
+            ob.parent = parent
+        if any(self.w):
+            groups = {}
+            for i, w in enumerate(self.w):
+                for bone, val in (w or {}).items():
+                    if val <= 1e-4:
+                        continue
+                    if bone not in groups:
+                        groups[bone] = ob.vertex_groups.new(name=bone)
+                    groups[bone].add([i], val, 'REPLACE')
+        return ob
+
+    @property
+    def tris(self):
+        return sum(len(f) - 2 for f in self.f)
+
+
+def circle(c, n, r, seg, phase=0.0):
+    n = V(n).normalized()
+    up = V(0, 0, 1) if abs(n.z) < 0.95 else V(0, 1, 0)
+    sx = up.cross(n).normalized()
+    sy = n.cross(sx)
+    return [V(c) + (sx * math.cos(TAU * i / seg + phase) + sy * math.sin(TAU * i / seg + phase)) * r for i in range(seg)]
+
+
+def oval(c, rx, ry, seg=14, sq=2.0, tilt=0.0, wob=0.0, rng=None):
+    """Horizontal superellipse ring. sq=2 is an ellipse, higher is boxier; tilt raises the front."""
+    out = []
+    e = 2.0 / sq
+    for i in range(seg):
+        a = TAU * i / seg
+        ca, sa = math.cos(a), math.sin(a)
+        x = math.copysign(abs(ca) ** e, ca) * rx
+        y = math.copysign(abs(sa) ** e, sa) * ry
+        k = 1 + (rng.uniform(-wob, wob) if rng else 0)
+        out.append(V(c[0] + x * k, c[1] + y * k, c[2] + y * tilt))
+    return out
+
+
+FONT = None
+
+
+def text(s, size, depth, mat, m, bold=.004, align='CENTER'):
+    """Real glyphs as geometry. Noto Sans CJK ships with Blender under the OFL."""
+    global FONT
+    if FONT is None:
+        base = os.path.join(bpy.utils.resource_path('LOCAL'), 'datafiles', 'fonts')
+        name = next(f for f in os.listdir(base) if 'CJK' in f)
+        FONT = bpy.data.fonts.load(os.path.join(base, name))
+    cu = bpy.data.curves.new('t', 'FONT')
+    cu.body, cu.font, cu.size, cu.extrude, cu.offset = s, FONT, size, depth, bold * size
+    cu.align_x, cu.align_y, cu.resolution_u = align, 'CENTER', 1
+    ob = bpy.data.objects.new('t', cu)
+    bpy.context.scene.collection.objects.link(ob)
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    # font units differ between faces: scale so that `size` really is the height of a full glyph
+    ys = [v.co.y for v in me.vertices]
+    cjk = any(ord(ch) > 0x2E80 for ch in s)
+    k = size * (.92 if cjk else .74) / max(1e-6, max(ys) - min(ys))
+    mid = (max(ys) + min(ys)) / 2
+    mb = MB()
+    mb.add([m @ V(v.co.x * k, (v.co.y - mid) * k, v.co.z) for v in me.vertices], [tuple(p.vertices) for p in me.polygons], mat)
+    bpy.data.objects.remove(ob)
+    return mb
+
+
+FACE_STREET = rot(90, 0, -90)      # text plane -> a wall facing -X
+FACE_RIGHT = rot(90, 0, 90)        # -> a wall facing +X
+FACE_BACK = rot(90, 0, 0)          # -> facing the runner (-Y)
+
+
+def smoothstep(a, b, x):
+    t = min(max((x - a) / (b - a), 0), 1)
+    return t * t * (3 - 2 * t)
+
+
+def empty(name, loc=(0, 0, 0), parent=None):
+    e = bpy.data.objects.new(name, None)
+    e.location = loc
+    bpy.context.scene.collection.objects.link(e)
+    if parent is not None:
+        e.parent = parent
+    return e
+
+
+def export(path, objects=None, animations=False):
+    os.makedirs(OUT, exist_ok=True)
+    full = os.path.join(OUT, path)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in (objects or bpy.context.scene.objects):
+        o.select_set(True)
+    kw = dict(filepath=full, export_format='GLB', use_selection=True, export_yup=True, export_apply=not animations,
+              export_texcoords=False, export_normals=True, export_materials='EXPORT', export_cameras=False,
+              export_lights=False, export_animations=animations, export_extras=True)
+    if animations:
+        kw.update(export_animation_mode='ACTIONS', export_force_sampling=True, export_frame_step=1,
+                  export_optimize_animation_size=True, export_skins=True, export_all_influences=False,
+                  export_def_bones=False, export_anim_slide_to_zero=True)
+    bpy.ops.export_scene.gltf(**kw)
+    print('EXPORT %s  %.0f KB' % (path, os.path.getsize(full) / 1024))
+
+
+# ---------------------------------------------------------------------------
+# Preview: one Workbench render with ink-like outlines, so assets can be judged without the game.
+# ---------------------------------------------------------------------------
+def preview(path, look_from, look_at, ortho=None, lens=50, res=(1400, 800), bg=(0.62, 0.66, 0.64)):
+    sc = bpy.context.scene
+    cam_data = bpy.data.cameras.new('cam')
+    cam = bpy.data.objects.new('cam', cam_data)
+    sc.collection.objects.link(cam)
+    cam.location = look_from
+    cam.rotation_euler = (V(look_at) - V(look_from)).to_track_quat('-Z', 'Y').to_euler()
+    if ortho:
+        cam_data.type = 'ORTHO'
+        cam_data.ortho_scale = ortho
+    else:
+        cam_data.lens = lens
+    cam_data.clip_end = 2000
+    sc.camera = cam
+    sc.render.engine = 'BLENDER_WORKBENCH'
+    sh = sc.display.shading
+    sh.light = 'STUDIO'
+    sh.color_type = 'MATERIAL'
+    sh.show_object_outline = True
+    sh.object_outline_color = (0.03, 0.03, 0.04)
+    sh.show_cavity = True
+    sh.cavity_type = 'BOTH'
+    sh.show_shadows = True
+    sh.shadow_intensity = 0.35
+    sc.display.light_direction = (0.4, 0.35, 0.85)
+    sc.display.render_aa = '8'
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new('w')
+    sc.world.color = bg
+    sc.render.film_transparent = False
+    sc.view_settings.view_transform = 'Standard'
+    sc.render.resolution_x, sc.render.resolution_y = res
+    sc.render.resolution_percentage = 100
+    sc.render.image_settings.file_format = 'PNG'
+    sc.render.filepath = os.path.abspath(path)
+    os.makedirs(os.path.dirname(sc.render.filepath), exist_ok=True)
+    bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(cam)
+
+
+def arg(name, default=None):
+    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    for a in argv:
+        if a == '--' + name:
+            return True
+        if a.startswith('--' + name + '='):
+            return a.split('=', 1)[1]
+    return default
