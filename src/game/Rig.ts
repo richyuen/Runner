@@ -47,9 +47,11 @@ export interface Room {
 const KEYS = ['x', 'y', 'z', 'lx', 'ly', 'lz', 'fov', 'roll', 'follow'] as const;
 const _t = new THREE.Vector3();
 const NEAR = 0.08;
+/** Past the feet of the last towers on the title, which are further off than their tops: the camera looks down on them. */
+const FAR = 640;
 
 export class Rig {
-  readonly cam = new THREE.PerspectiveCamera(74, 1, NEAR, 460);
+  readonly cam = new THREE.PerspectiveCamera(74, 1, NEAR, FAR);
   private from = angle();
   private to = angle();
   readonly cur = angle();

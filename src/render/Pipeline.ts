@@ -403,12 +403,12 @@ void main() {
   float tooth = texture(uNoise, vUv * asp * 1.1).g;
   c *= 0.955 + 0.075 * grain + 0.03 * tooth;
 
-  // The corners are darkened a little, and hatched
+  // The corners are darkened a little, and hatched: but never the orange, which has to stay flat (on a phone the title fills them)
   vec2 d = (vUv - 0.5) * vec2(1.0, 0.92);
   float r = length(d) * 1.42;
   float vig = smoothstep(0.62, 1.12, r) * uGrade.w;
-  c *= 1.0 - 0.42 * vig;
-  c = mix(c, INK, 0.75 * pen(vUv * uRes, 4.5, 90.0, vig * 0.85 * smoothstep(0.72, 0.45, luma(c)) - 0.05, 0.55));
+  c *= 1.0 - 0.42 * vig * (1.0 - 0.7 * accent);
+  c = mix(c, INK, 0.75 * pen(vUv * uRes, 4.5, 90.0, vig * 0.85 * smoothstep(0.72, 0.45, luma(c)) * (1.0 - accent) - 0.05, 0.55));
 
   // Running late: ink scribbles in from every side
   if (uLate > 0.001) {
