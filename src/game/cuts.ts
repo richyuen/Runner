@@ -352,14 +352,16 @@ export class Cuts {
 
   private *door(dur: number): Script {
     const g = this.g;
-    this.stage('street');
+    this.stage('street', 7);
     g.look('street', true);
+    // full on the front of the building, so the canopy cuts a hard shadow for her to jump out of
+    U.uSunDir.value.set(-0.62, 0.66, -0.58).normalize();
     this.prop('doorframe', 0.4);
     const leaf = this.prop('doorleaf', 0.4);
     leaf.position.set(-1.02, 0, 0.02);
     this.cast('jump', 0, 0, 1.6);
     g.hero.root.visible = g.hero.scarf.mesh.visible = false;
-    g.aim(0, 0, -4);
+    g.aim(0, 0, -1.5);
     let t = this.over;
     let open = false;
     // it bursts open on the off-beat

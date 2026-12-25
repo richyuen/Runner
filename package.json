@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit && node tools/playtest/levels.mjs",
     "setup:blender": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/setup-blender.ps1",
     "assets": "node tools/build-assets.mjs",
     "fonts": "node tools/build-fonts.mjs"
@@ -25,5 +26,8 @@
     "subset-font": "^2.10.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

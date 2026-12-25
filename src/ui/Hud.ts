@@ -295,7 +295,7 @@ export class Hud {
       ], 900);
       if (!still) this.q('.clock').animate([{ transform: 'translateX(-.8em)' }, { transform: 'translateX(.6em)' }, { transform: 'translateX(-.3em)' }, { transform: 'none' }], { duration: 260 });
     } else {
-      p.style.top = `${46 - (this.pops.querySelectorAll('.good').length - 1) * 6.5}%`;
+      p.style.top = `calc(46% - ${(this.pops.querySelectorAll('.good').length - 1) * 1.25}em)`;
       go([
         { transform: `scale(1.9) rotate(${lean * 2}deg)`, opacity: 1, easing: 'cubic-bezier(.1,.8,.2,1)' },
         { transform: `scale(1) rotate(${lean}deg)`, opacity: 1, offset: 0.14, easing: 'linear' },
