@@ -324,14 +324,14 @@ def title():
         'N': [r(0, 0, T, H), r(W - T, 0, W, H), [(T, H), (T, H - 2.7), (W - T, 0), (W - T, 2.7)]],
         'E': [r(0, 0, T, H), r(T, H - 1.6, W - .3, H), r(T, H / 2 - .75, W - .8, H / 2 + .75), r(T, 0, W - .3, 1.6)],
     }
-    x = 0
-    B = MB()
-    for ch in 'RUNNER':
-        B.merge(solid(glyph[ch]), Matrix.Translation((x, 0, 0)))
-        x += W + .85
-    for v in B.v:
-        v.x -= (x - .85) / 2
-    reg(B, 'title', None)
+    # one line for wide screens, two for a phone held upright
+    for name, lines in (('title', ['RUNNER']), ('title_tall', ['NER', 'RUN'])):
+        B = MB()
+        for row, word in enumerate(lines):
+            for i, ch in enumerate(word):
+                x = (i - (len(word) - 1) / 2) * (W + .85) - W / 2
+                B.merge(solid(glyph[ch]), Matrix.Translation((x, 0, row * (H + .9))))
+        reg(B, name, None)
 
 
 title()

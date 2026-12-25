@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { Bike } from '../actors/Bike';
 import { type ClipName, Hero } from '../actors/Hero';
-import type { Section, Sfx, Sound } from '../audio/Sound';
+import { BEAT } from '../audio/score';
+import type { Sfx, Sound } from '../audio/Sound';
 import type { Action, Input } from '../core/Input';
 import { clamp, damp, lerp, Rng, smooth } from '../core/math';
 import { Particles } from '../fx/Particles';
 import type { Assets } from '../render/Assets';
 import { FX, type Pipeline, SUN_SPAN } from '../render/Pipeline';
 import { U } from '../render/uniforms';
-import type { Hud } from '../ui/Hud';
+import type { DayRecord, Hud } from '../ui/Hud';
 import { applyLook, LOOKS, type LookName, type Weather, weathered } from '../world/looks';
 import { type Placed, Stage } from '../world/Stage';
 import { Sky } from '../world/Weather';
@@ -28,10 +29,25 @@ const CLOCK_MAX = 59;
 const TICK = 0.25;
 const COST = { trip: 2.5, bump: 1.5, crash: 3.5 };
 const RUSH_TIME = 4.6;
-/** One bar at 184 beats a minute. */
-const BAR = (60 / 184) * 4;
 const WEATHERS: Weather[] = ['clear', 'smog', 'rain', 'clear', 'snow', 'sand'];
 const BEST_KEY = 'runner.best';
+const PREFS_KEY = 'runner.prefs';
+
+/** localStorage, if the browser lets us have it. */
+const recall = <T extends object>(key: string, or: T): T => {
+  try {
+    return { ...or, ...(JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<T>) };
+  } catch {
+    return or;
+  }
+};
+const remember = (key: string, v: object) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    // private browsing: it will be forgotten, and that is all
+  }
+};
 
 export interface Best {
   score: number;
@@ -74,7 +90,10 @@ export class Game {
   scoreV = 0;
   flow = 0;
   rush = 0;
-  best: Best = { score: 0, day: 0 };
+  best: Best = recall(BEST_KEY, { score: 0, day: 0 });
+  /** How each day so far has ended. */
+  days: DayRecord[] = [];
+  private prefs = recall(PREFS_KEY, { mute: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
   zone: Zone = ZONES.street;
   level: Level = { length: 1, obstacles: [], pickups: [], path: [] };
   weather: Weather = 'clear';
@@ -92,7 +111,10 @@ export class Game {
   private inv = 0;
   private flings: Fling[] = [];
   private angleI = 0;
-  private angleT = 0;
+  /** Beats since the zone began, and the one the camera may next cut on. */
+  private beat = 0;
+  private cutAt = 0;
+  private second = 0;
   private combo = 0;
   private comboT = 0;
   private learned = new Set<string>();
@@ -124,24 +146,30 @@ export class Game {
     this.outside = new Stage(assets, (p) => /^(pole|tree|lamp|span)/.test(p));
     this.cuts = new Cuts(this);
     this.scene.add(this.hero.root, this.hero.scarf.mesh, this.stage.root, this.outside.root, this.bits.root, this.sky.mesh, this.cuts.set);
-    try {
-      this.best = { ...this.best, ...(JSON.parse(localStorage.getItem(BEST_KEY) ?? '{}') as Partial<Best>) };
-    } catch {
-      // private browsing or a corrupt entry: start from nothing
-    }
-    this.input.onAction = (a) => this.act(a);
+    this.input.onAction = this.hud.onAction = (a) => this.act(a);
+    this.input.onTouch = (on) => this.hud.touch(on);
+    this.settle();
     this.wirePlayer();
   }
 
   // ---------------------------------------------------------------- input
 
   private act(a: Action) {
+    if (a === 'mute' || a === 'calm') {
+      this.prefs[a] = !this.prefs[a];
+      remember(PREFS_KEY, this.prefs);
+      return this.settle();
+    }
     if (a === 'pause') {
-      if (this.state !== 'title') this.setPaused(!this.paused);
+      if (this.state === 'run' || this.state === 'cut') this.setPaused(!this.paused);
       return;
     }
-    if (this.paused) {
+    if (a === 'restart') {
       this.setPaused(false);
+      return this.begin();
+    }
+    if (this.paused) {
+      if (a === 'start' || a === 'up') this.setPaused(false);
       return;
     }
     if (this.state === 'cut') this.skip = true;
@@ -156,9 +184,19 @@ export class Game {
   lateFor = 0;
 
   setPaused(on: boolean) {
+    if (on === this.paused) return;
     this.paused = on;
     this.hud.paused(on);
-    this.audio.muffle(on ? 1 : 0);
+    this.audio.pause(on);
+    // ease back in: nobody can pick up a run like this from a standing start
+    if (!on && this.state === 'run') this.juice.slowmo(0.12, 0.35, 3);
+  }
+
+  /** Put the player's preferences into effect. */
+  private settle() {
+    this.juice.calm = this.prefs.calm;
+    this.audio.mute(this.prefs.mute);
+    this.hud.settings(this.prefs.mute, this.prefs.calm);
   }
 
   private wirePlayer() {
@@ -195,7 +233,6 @@ export class Game {
   // ---------------------------------------------------------------- the running order
 
   toTitle() {
-    this.state = 'title';
     this.script = this.cuts.title();
   }
 
@@ -220,6 +257,7 @@ export class Game {
     if (!from) {
       this.left = START;
       this.dist = this.scoreV = this.flow = this.rush = this.hits = 0;
+      this.days = [];
     }
     for (this.day = day; ; this.day++, from = 0) {
       this.weather = this.day === 1 ? 'clear' : WEATHERS[(this.day - 1) % WEATHERS.length]!;
@@ -238,9 +276,15 @@ export class Game {
   /** Run one zone. Returns false if the clock beat her. */
   *play(id: ZoneId): Generator<void, boolean, number> {
     this.enter(id);
+    let hush = false;
     while (this.player.s < this.level.length) {
       const real = yield;
       this.run(this.gdt, real);
+      // the band stops a beat before the cut, so the next one can land
+      if (!hush && this.level.length - this.player.s < this.player.speed * BEAT * 0.85) {
+        hush = true;
+        this.audio.gap(4);
+      }
       if (this.left <= 0) {
         this.state = 'late';
         yield* this.cuts.late();
@@ -291,7 +335,8 @@ export class Game {
     this.bits.clear();
     this.inv = 0.4;
     this.angleI = 0;
-    this.angleT = BAR * 3;
+    this.cutAt = 12;
+    this.beat = 0;
     this.intro = 0;
     this.lastStep = 0;
     U.uSway.value.set(0, 0, 0.01);
@@ -301,7 +346,8 @@ export class Game {
     this.hero.snap();
     this.rig.cut(z.angles[0]!);
     this.hud.slam(z.glyph, z.word);
-    this.audio.section(z.music);
+    // every day is a little higher and tighter than the last
+    this.audio.section(z.music, Math.min(6, this.day - 1));
   }
 
   showOutside(at: number, s: number, y = 0) {
@@ -345,8 +391,13 @@ export class Game {
 
     this.juice.late = smooth(9, 0, this.left) * 0.85;
     this.audio.tension(smooth(12, 1, this.left));
+    if (this.left < 10 && Math.ceil(this.left) !== this.second) {
+      this.second = Math.ceil(this.left);
+      this.sfx('clock', 1.4 - this.left * 0.05, this.second % 2 ? 1 : 1.12);
+    }
     this.hud.clock(this.left, true);
-    this.hud.score(this.scoreV, mult, this.day);
+    this.hud.score(this.scoreV, mult, this.day, mult > 8 ? 1 : (this.flow % 8) / 8);
+    this.hud.progress(ORDER.indexOf(z.id), p.s / this.level.length);
   }
 
   get mult() {
@@ -392,7 +443,7 @@ export class Game {
       if (c === 'none') continue;
       if (c === 'top') {
         p.jump(0.92, true);
-        this.style('BOUNCE', 40);
+        this.style('Bounce', 40);
         this.juice.shake(0.2);
         this.sfx('land', 0.8, 0.7);
         this.squash(o);
@@ -418,11 +469,11 @@ export class Game {
     const speed = Math.max(8, p.speed);
     const since = (o.kind.l * 2 + 0.4) / speed;
     if (o.kind.way === 'block' || o.kind.way === 'bounce') {
-      if (o.lane === p.fromLane && p.lane !== o.lane && p.sinceLane - since < 0.17) this.style('CLOSE', 60, true);
-      else if ((o.kind.move ?? 0) > 5 && Math.abs(o.x - p.x) < o.kind.w + 1.6) this.style('CLOSE', 60, true);
+      if (o.lane === p.fromLane && p.lane !== o.lane && p.sinceLane - since < 0.17) this.style('Close', 60, true);
+      else if ((o.kind.move ?? 0) > 5 && Math.abs(o.x - p.x) < o.kind.w + 1.6) this.style('Close', 60, true);
     } else if (o.lane === p.lane || o.kind.span === 'full') {
-      if (o.kind.way === 'jump' && !p.grounded && p.sinceJump - since < 0.15) this.style('LATE JUMP', 50, true);
-      else if (o.kind.way === 'slide' && p.sliding > 0 && p.sinceSlide - since < 0.12) this.style('LIMBO', 50, true);
+      if (o.kind.way === 'jump' && !p.grounded && p.sinceJump - since < 0.15) this.style('Late jump', 50, true);
+      else if (o.kind.way === 'slide' && p.sliding > 0 && p.sinceSlide - since < 0.12) this.style('Limbo', 50, true);
     }
   }
 
@@ -517,7 +568,7 @@ export class Game {
     this.sfx('bowl', 1, 0.9 + Math.random() * 0.3);
     this.scoreV += 80 * this.mult;
     this.flow += 1;
-    this.hud.pop('SMASH', 'good');
+    this.hud.pop('Smash', 'good');
   }
 
   private squash(o: Obstacle) {
@@ -617,7 +668,7 @@ export class Game {
     this.juice.hitstop(0.05);
     this.rig.punch(9);
     this.sfx('coffee');
-    this.hud.pop('COFFEE', 'good');
+    this.hud.pop('Coffee', 'good');
   }
 
   /** On the first day, say which key gets her past what is coming. */
@@ -688,12 +739,15 @@ export class Game {
     const z = this.zone;
     this.intro += real;
     if (!this.juice.calm) {
-      this.angleT -= dt;
+      // cuts land on the beat: the band came in with the zone, and both run on real time
+      const beat = Math.floor(this.intro / BEAT);
+      const struck = beat !== this.beat;
+      this.beat = beat;
       const next = this.level.path.find((q) => q.s > p.s);
       const clear = !next || (next.s - p.s) / p.speed > 0.42;
-      if (this.angleT <= 0 && clear && p.grounded && this.inv < 0.2 && p.s < this.level.length - 40) {
+      if (struck && beat >= this.cutAt && clear && p.grounded && this.inv < 0.2 && p.s < this.level.length - 40) {
         this.angleI = (this.angleI + 1) % z.angles.length;
-        this.angleT = BAR * (Math.random() < 0.4 ? 1 : 2);
+        this.cutAt = beat + (Math.random() < 0.4 ? 4 : 8);
         this.rig.cut(z.angles[this.angleI]!);
         this.juice.whipBy((Math.random() - 0.5) * 0.03, (Math.random() - 0.5) * 0.02);
       }
@@ -744,18 +798,10 @@ export class Game {
     this.pipe.render(this.scene, this.rig.cam, this.vel, this.focus);
   }
 
-  section(s: Section) {
-    this.audio.section(s);
-  }
-
   saveBest() {
     const better = this.scoreV > this.best.score;
     this.best = { score: Math.max(this.best.score, Math.floor(this.scoreV)), day: Math.max(this.best.day, this.day) };
-    try {
-      localStorage.setItem(BEST_KEY, JSON.stringify(this.best));
-    } catch {
-      // nothing to be done; the run still counts on screen
-    }
+    remember(BEST_KEY, this.best);
     return better;
   }
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BEAT } from '../audio/score';
 import { clamp, easeIn, easeInOut, easeOut, lerp, Rng, smooth, TAU } from '../core/math';
 import { InkMaterial } from '../render/InkMaterial';
 import { CAST_LAYER, FX, SUN_SPAN } from '../render/Pipeline';
@@ -47,6 +48,8 @@ export class Cuts {
   private solid: InkMaterial[] = [];
   private pos = V();
   private look = V();
+  /** By how much the last shot overran its beat, for the next one to make up. */
+  private over = 0;
 
   constructor(private g: Game) {}
 
@@ -165,8 +168,8 @@ export class Cuts {
     titleScenery(g.stage, new Rng(3));
     g.stage.build();
     g.stage.root.visible = true;
-    const word = this.prop('title', 0.99);
-    word.position.set(0, 14, -150);
+    const wide = this.prop('title', 0.99);
+    const tall = this.prop('title_tall', 0.99);
     g.hud.title(true, g.best);
     g.audio.section('title');
     let t = 0;
@@ -174,8 +177,15 @@ export class Cuts {
       const dt = yield;
       t += dt;
       const sway = Math.sin(t * 0.23);
-      // held upright, a phone only has room for smaller letters
-      word.scale.setScalar(4.3 * clamp(g.rig.aspect / 1.6, 0.44, 1));
+      // held upright, a phone gets it on two lines
+      const upright = g.rig.aspect < 0.8;
+      wide.visible = !upright;
+      tall.visible = upright;
+      const k = clamp(g.rig.aspect / 1.6, 0.4, 1);
+      wide.scale.setScalar(4.3 * k);
+      wide.position.set(0, 14 + (1 - k) * 16, -150);
+      tall.scale.setScalar(4.3 * clamp(g.rig.aspect / 0.46, 0.8, 1.35));
+      tall.position.set(0, 18, -150);
       this.cam(dt, sway * 14, 46 + Math.sin(t * 0.31) * 3, 8, sway * 3, 25, -150, 50, sway * 0.025);
       g.drift.set(Math.cos(t * 0.23) * 2, 0, 0);
       g.aim(0, 0, -100);
@@ -190,9 +200,14 @@ export class Cuts {
     g.hud.title(false, g.best);
     const quick = g.day > 1;
     yield* this.alarm(quick ? 0.62 : 0.95);
-    if (!g.skip) yield* this.face();
-    if (!g.skip) yield* this.stairwell(quick ? 0.95 : 1.3);
-    if (!g.skip) yield* this.door();
+    // two bars of drums from the slam of the clock to the first stride, and every cut on the beat
+    this.over = 0;
+    if (!g.skip) {
+      g.audio.section('rush', Math.min(6, g.day - 1), quick ? 8 : 0);
+      yield* this.face((quick ? 1 : 1.5) * BEAT);
+    }
+    if (!g.skip) yield* this.stairwell((quick ? 3.5 : 4.5) * BEAT);
+    if (!g.skip) yield* this.door((quick ? 1.5 : 2) * BEAT);
     this.strike();
     g.hero.root.visible = g.hero.scarf.mesh.visible = true;
     g.hero.root.rotation.set(0, 0, 0);
@@ -222,7 +237,7 @@ export class Cuts {
     const hit = V(0.02, 0.205, 0.0);
     arm.root.visible = false;
     g.hud.clock(g.left, false);
-    g.hud.slam('起', 'UP', 0.5);
+    g.hud.slam('起', 'Up', 0.55);
     g.sfx('bell', 1);
     g.aim(0, 0, 0);
     let t = 0;
@@ -254,7 +269,7 @@ export class Cuts {
     }
   }
 
-  private *face(): Script {
+  private *face(dur: number): Script {
     const g = this.g;
     this.stage('bedroom', 1.6);
     this.cast('idle', 0, 0, 0, Math.PI);
@@ -263,11 +278,11 @@ export class Cuts {
     const mouth = V();
     g.sfx('cut');
     g.juice.burst(0.75, 2.2);
-    let t = 0;
-    while (t < 0.42 && !g.skip) {
+    let t = this.over;
+    while (t < dur && !g.skip) {
       const dt = yield;
       t += dt;
-      const k = easeOut(t / 0.42, 4);
+      const k = easeOut(t / dur, 4);
       g.hero.root.position.y = Math.sin(Math.floor(t * 40) * 2.1) * 0.008;
       g.hero.update(dt, V(0, 0, -1));
       g.hero.head.getWorldPosition(mouth);
@@ -277,6 +292,7 @@ export class Cuts {
       this.cam(dt, 0.12, 1.46, lerp(1.9, 0.92, k), 0, 1.47, 0, lerp(62, 36, k), 0.14 - k * 0.06);
       g.drift.set(0, 0, -10 * (1 - k));
     }
+    this.over = t - dur;
   }
 
   private *stairwell(dur: number): Script {
@@ -301,7 +317,7 @@ export class Cuts {
     };
     const p = V();
     const q = V();
-    let t = 0;
+    let t = this.over;
     let flight = -1;
     while (t < dur && !g.skip) {
       const dt = yield;
@@ -331,9 +347,10 @@ export class Cuts {
         g.bits.dust(p.x, p.y, p.z, 4, 1);
       }
     }
+    this.over = t - dur;
   }
 
-  private *door(): Script {
+  private *door(dur: number): Script {
     const g = this.g;
     this.stage('street');
     g.look('street', true);
@@ -343,13 +360,15 @@ export class Cuts {
     this.cast('jump', 0, 0, 1.6);
     g.hero.root.visible = g.hero.scarf.mesh.visible = false;
     g.aim(0, 0, -4);
-    let t = 0;
+    let t = this.over;
     let open = false;
-    const dur = 0.5;
+    // it bursts open on the off-beat
+    const bang = 0.5 * BEAT;
+    const air = dur - bang;
     while (t < dur && !g.skip) {
       const dt = yield;
       t += dt;
-      const k = clamp((t - 0.07) / 0.1);
+      const k = clamp((t - bang) / 0.1);
       leaf.rotation.y = easeOut(k, 3) * 2.05 + Math.sin(t * 40) * 0.06 * (1 - k);
       if (k > 0 && !open) {
         open = true;
@@ -358,9 +377,9 @@ export class Cuts {
         g.juice.burst(0.5, 6);
         g.bits.dust(0, 0.1, -0.6, 16, 2.4);
         g.hero.root.visible = g.hero.scarf.mesh.visible = true;
-        g.hero.rate = 0.6 / 0.42;
+        g.hero.rate = 0.6 / air;
       }
-      const j = clamp((t - 0.09) / 0.42);
+      const j = clamp((t - bang) / air);
       const h = g.hero;
       h.root.position.set(lerp(0, -0.35, j), 0.14 + 2.3 * j * (1 - j * 0.86), lerp(1.1, -3.3, j));
       h.smear.value.set(0, -0.05, 0.5);
@@ -399,8 +418,8 @@ export class Cuts {
     g.state = 'cut';
     g.skip = false;
     g.staged = g.fresh = true;
-    g.audio.gap(0.42);
     g.sfx('whoosh', 1, 0.8);
+    g.sfx('pulse');
     g.bits.clear();
     this.strike();
     U.uGlow.value = 1;
@@ -418,7 +437,7 @@ export class Cuts {
     this.cast('jump', 0, 0, 0);
     g.hero.rate = 0.5;
     const cx = -1.2;
-    const dur = 1.0;
+    const dur = 3 * BEAT;
     let t = 0;
     let s = g.player.s;
     while (t < dur && !g.skip) {
@@ -477,7 +496,6 @@ export class Cuts {
     }
     this.cast('jump', 0, 0, 3);
     g.hero.rate = 1.15;
-    g.audio.gap(0.3);
     g.sfx('gate');
     let t = 0;
     const dur = 0.56;
@@ -522,14 +540,14 @@ export class Cuts {
         folk.push({ m, x, z: -r * 0.55 });
       }
     this.cast('run', 0, 0, -9, Math.PI);
-    g.audio.gap(0.34);
     let t = 0;
     let burst = false;
-    const dur = 0.72;
+    const hush = 0.3;
+    const dur = hush + 1.25 * BEAT;
     while (t < dur && !g.skip) {
       const dt = yield;
       t += dt;
-      const k = clamp((t - 0.3) / 0.34);
+      const k = clamp((t - hush) / 0.34);
       const e = easeOut(k, 3);
       for (const f of folk) {
         const side = f.x >= 0 ? 1 : -1;
@@ -541,6 +559,8 @@ export class Cuts {
         g.juice.burst(1, 2.6);
         g.juice.shake(0.7);
         g.sfx('crash', 0.7, 1.3);
+        // one bar of drums from here to the office
+        g.audio.section('rush', Math.min(6, g.day - 1), 16);
       }
       const h = g.hero;
       h.rate = 1.7;
@@ -550,6 +570,7 @@ export class Cuts {
       this.cam(dt, 0, 1.2, 2.75 - t * 0.35, 0, 1.22, 0, 60, 0.05);
       g.drift.set(0, 0, -7);
     }
+    this.over = t - dur;
   }
 
   /** Up and out of the ground, with her shadow a step behind. */
@@ -565,18 +586,18 @@ export class Cuts {
     this.cast('run', 0, -4.8, 10);
     // the steps rise under the camera too: about half a metre for every metre ahead of her
     const shots = [
-      { until: 0.36, p: [-0.9, 0.2, 2.9], l: [0, 1.5, -2], f: 76, r: -0.14 },
-      { until: 0.68, p: [1.7, 3.7, -4.0], l: [0, 0.95, 0.2], f: 50, r: 0.12 },
-      { until: 0.98, p: [2.3, 1.25, -0.4], l: [0, 1.25, -0.5], f: 62, r: -0.1 },
+      { until: 1 * BEAT, p: [-0.9, 0.2, 2.9], l: [0, 1.5, -2], f: 76, r: -0.14 },
+      { until: 1.9 * BEAT, p: [1.7, 3.7, -4.0], l: [0, 0.95, 0.2], f: 50, r: 0.12 },
+      { until: 2.75 * BEAT, p: [2.3, 1.25, -0.4], l: [0, 1.25, -0.5], f: 62, r: -0.1 },
     ];
-    let t = 0;
+    let t = this.over;
     let shot = 0;
     let wiped = false;
     g.sfx('whoosh', 0.9);
-    while (t < 0.98 && !g.skip) {
+    while (t < shots[2]!.until && !g.skip) {
       const dt = yield;
       t += dt;
-      if (t > 0.27 && !wiped) {
+      if (t > shots[0]!.until - 0.1 && !wiped) {
         wiped = true;
         g.juice.wipe(1, 0.2, () => (shot = 1));
         g.sfx('whoosh', 0.9, 1.15);
@@ -617,7 +638,6 @@ export class Cuts {
     const from = V(-3.6, -0.75, 0.75);
     const back = V(-2.3, -0.42, 0.5);
     const slot = V(-0.02, -0.055, 0.15);
-    g.audio.gap(0.3);
     g.sfx('whoosh', 1, 0.7);
     g.hud.clock(spare, false);
     let t = 0;
@@ -636,6 +656,8 @@ export class Cuts {
         done = true;
         g.sfx('beep');
         g.sfx('stamp');
+        g.sfx('go', 0.8);
+        g.audio.section('wake');
         g.juice.shake(0.9);
         g.juice.burst(0.8, 4);
         g.juice.hitstop(0.06);
@@ -646,10 +668,11 @@ export class Cuts {
     const bonus = Math.round(spare * 100) * g.day;
     g.scoreV += bonus;
     g.saveBest();
-    g.hud.onTime(g.day, spare, bonus);
+    g.days.push({ day: g.day, spare });
+    g.hud.onTime(g.days, spare, bonus, g.scoreV);
     g.skip = false;
     t = 0;
-    while (t < 1.5 && !g.skip) {
+    while (t < 1.9 && !g.skip) {
       const dt = yield;
       t += dt;
       this.cam(dt, 0.16 - t * 0.02, 0.08, 1.35 - t * 0.05, -0.07, 0.02, 0, 50, 0.09);
@@ -669,6 +692,9 @@ export class Cuts {
     g.hud.clock(0, false);
     g.hud.hint(null);
     const better = g.saveBest();
+    g.days.push({ day: g.day, spare: null });
+    const short = Math.ceil(g.level.length - p.s);
+    const where = `Day ${g.day} ended ${g.zone.id === 'office' ? `${short} m from the time clock` : g.zone.place}.`;
     g.audio.section('late');
     g.sfx('late');
     g.juice.slowmo(0.22, 0.7, 2);
@@ -710,7 +736,7 @@ export class Cuts {
         shown = true;
         g.sfx('stamp');
         g.juice.shake(0.8);
-        g.hud.late({ day: g.day, dist: g.dist, score: g.scoreV, best: g.best, better, zone: g.zone.word });
+        g.hud.late({ days: g.days, day: g.day, dist: g.dist, score: g.scoreV, best: g.best.score, better, where });
       }
     }
   }

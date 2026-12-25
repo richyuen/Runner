@@ -1,4 +1,4 @@
-import type { Sound } from './audio/Sound';
+import { Engine } from './audio/Engine';
 import { Input } from './core/Input';
 import { Game } from './game/Game';
 import type { ZoneId } from './game/zones';
@@ -13,10 +13,11 @@ const assets = new Assets();
 const base = import.meta.env.BASE_URL + 'assets/';
 const [rig] = await Promise.all([assets.rig(base + 'runner.glb'), ...['street', 'people', 'transit', 'office', 'cuts'].map((k) => assets.kit(`${base}${k}.glb`))]);
 
-const silent: Sound = { section() {}, sfx() {}, muffle() {}, tension() {}, gap() {}, beat: 0 };
+const audio = new Engine();
+audio.prepare();
 const input = new Input(canvas);
 const hud = new Hud(document.getElementById('ui')!);
-const game = new Game(assets, rig, pipe, hud, silent, input);
+const game = new Game(assets, rig, pipe, hud, audio, input);
 
 const fit = () => {
   pipe.resize(innerWidth, innerHeight, devicePixelRatio);
@@ -24,6 +25,11 @@ const fit = () => {
 };
 addEventListener('resize', fit);
 fit();
+input.onGesture = () => audio.unlock();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && (game.state === 'run' || game.state === 'cut')) game.setPaused(true);
+  audio.hidden(document.hidden);
+});
 game.toTitle();
 
 if (import.meta.env.DEV || q.has('dev')) {

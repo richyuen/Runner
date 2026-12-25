@@ -1,0 +1,234 @@
+import type { Instrument } from './dsp';
+import type { Section } from './Sound';
+
+/** The film's pulse, near enough. */
+export const BPM = 184;
+export const BEAT = 60 / BPM;
+/** One sixteenth note: everything is written on this grid. */
+export const SIXTEENTH = BEAT / 4;
+
+/**
+ * One line of the drum machine. A string is a bar of sixteen: X loud, x normal, g barely there.
+ * For anything with a pitch it is sixteen numbers (semitones above the root) and dots.
+ */
+interface Part {
+  i: Instrument;
+  p: string | readonly string[];
+  v: number;
+  pan?: number;
+  /** How much of it goes into the echo. */
+  wet?: number;
+  /** Bar at which it joins in. */
+  from?: number;
+  /** Cuts the note off after this many sixteenths. */
+  len?: number;
+}
+
+interface Song {
+  /** Semitones above D. */
+  root: number;
+  /** Low-pass over the whole band, in Hz: what the walls let through. */
+  tone: number;
+  /** Everything at once on the first beat. */
+  hit?: number;
+  parts: readonly Part[];
+  /** Key changes as it goes on. */
+  lift?: (bar: number) => number;
+  /** Gets louder from the first step to the last. */
+  swell?: boolean;
+}
+
+/** Tuning of each pitched sample relative to D. */
+const TUNED: Partial<Record<Instrument, number>> = { bass: 5, pluck: 0, hipluck: 0, stab: 0 };
+
+export const SONGS: Record<Section, Song | null> = {
+  none: null,
+
+  // a clock, a long way off, and a morning that has not started yet
+  title: {
+    root: 0, tone: 9000,
+    parts: [
+      { i: 'tock', p: 'x.......g.......', v: 0.34, wet: 0.35 },
+      { i: 'taiko', p: ['X...............', '................', 'X.....x.........', '................'], v: 0.62, wet: 0.3 },
+      { i: 'drone', p: ['x...............', '................'], v: 0.36 },
+      { i: 'hipluck', p: ['. . . . . . . . . . . . . . . .', '. . . . 12 . . 10 . . 7 . . . . .', '. . . . . . . . . . . . . . . .', '. . . . 5 . . 7 . . 3 . 0 . . .'], v: 0.3, wet: 0.75, pan: 0.2 },
+    ],
+  },
+
+  wake: { root: 0, tone: 14000, parts: [{ i: 'tock', p: 'X...x...X...x...', v: 1.1, wet: 0.1 }] },
+
+  // two bars, all uphill: toothbrush, stairs, door
+  rush: {
+    root: 0, tone: 14000, swell: true,
+    parts: [
+      { i: 'snare', p: ['g.g.g.g.x.x.x.x.', 'xxxxxxxxXXXXXX..'], v: 0.72 },
+      { i: 'kick', p: ['X...x...X...x...', 'X...X...X.X.X...'], v: 0.95 },
+      { i: 'drum', p: ['x..x..x.x..x..x.', 'x.x.x.x.xxxxxx..'], v: 0.6, pan: -0.3 },
+      { i: 'riser', p: ['X...............', '................'], v: 0.62 },
+      { i: 'bass', p: ['0 . 0 . 0 . 0 . 1 . 1 . 1 . 1 .', '3 . 3 . 3 . 3 . 5 . 5 . 6 6 . .'], v: 0.72, len: 1.6 },
+      { i: 'wood', p: 'x.x.x.x.x.x.x.x.', v: 0.34, pan: 0.3 },
+    ],
+  },
+
+  street: {
+    root: 0, tone: 16000, hit: 1,
+    parts: [
+      { i: 'kick', p: ['X..x..x...x..x..', 'X..x..x...x.xx..', 'X..x..x...x..x..', 'X.x...x.x.x.x.xx'], v: 1 },
+      { i: 'snare', p: ['....X..g.g..X..g', '....X..g.g..X..g', '....X..g.g..X..g', '....X..g.g.xXgXX'], v: 0.78 },
+      { i: 'hat', p: 'x.xgx.xgx.xgx.xg', v: 0.34, pan: 0.18 },
+      { i: 'taiko', p: ['X...............', '......x.........', 'X...............', '........x.x.x.x.'], v: 0.75, from: 2, len: 2.2 },
+      { i: 'wood', p: ['..x..x....x..x..', '..x..x....x..xx.'], v: 0.4, pan: -0.35, wet: 0.12 },
+      { i: 'bass', p: ['0 . . 0 . 0 3 . 0 . . 0 . 6 5 3', '0 . . 0 . 0 3 . 5 . 5 . 3 . 0 -2', '0 . . 0 . 0 3 . 0 . . 0 . 6 5 3', '0 . . 0 . 0 3 . 6 . 5 . 3 5 3 0'], v: 0.8, len: 1.7 },
+      { i: 'pluck', p: ['12 . 10 12 . 7 . 10 12 . 15 . 12 10 7 5', '12 . 10 12 . 7 . 10 15 . 17 . 15 12 10 7'], v: 0.5, from: 2, pan: 0.25, wet: 0.14 },
+      { i: 'open', p: ['..............x.', '................'], v: 0.34, from: 4, pan: -0.2 },
+    ],
+  },
+
+  // everything gallops
+  bike: {
+    root: 2, tone: 18000, hit: 1,
+    parts: [
+      { i: 'kick', p: ['X...X...X...X...', 'X...X...X...X.x.'], v: 1 },
+      { i: 'snare', p: ['..g.X..g..g.X.g.', '..g.X..g..g.X.gX'], v: 0.8 },
+      { i: 'hat', p: 'x.xxx.xxx.xxx.xx', v: 0.32, pan: 0.2 },
+      { i: 'open', p: '..x...x...x...x.', v: 0.26, pan: -0.25 },
+      { i: 'ratchet', p: 'xgxgxgxgxgxgxgxg', v: 0.3, pan: -0.4 },
+      { i: 'drum', p: ['X.....x.....x...', 'x.....x...x.x.x.'], v: 0.55, from: 2, pan: 0.3 },
+      { i: 'bass', p: ['0 . 0 0 . 0 0 . 0 . 0 0 3 . 5 .', '0 . 0 0 . 0 0 . -2 . -2 -2 3 . 6 5'], v: 0.8, len: 1.4 },
+      { i: 'hipluck', p: ['0 3 5 7 10 7 5 3 0 3 5 7 12 10 7 5', '0 3 5 7 10 12 10 7 15 12 10 7 5 3 0 -2'], v: 0.34, from: 1, pan: 0.3, wet: 0.16 },
+      { i: 'pluck', p: ['12 . . . . . . . 10 . . . . . . .', '7 . . . . . . . 10 . 12 . 15 . . .'], v: 0.42, from: 3, pan: -0.2, wet: 0.2 },
+    ],
+  },
+
+  // half speed, no air: heard through other people's coats
+  bus: {
+    root: -2, tone: 3400, hit: 0.8,
+    parts: [
+      { i: 'kick', p: ['X.....x...x.....', 'X.....x..x..x...'], v: 1 },
+      { i: 'clap', p: ['........X.......', '........X.....gx'], v: 0.85, wet: 0.1 },
+      { i: 'drum', p: ['..x..x....x..x..', '..x..x..x.x..xx.'], v: 0.42, pan: 0.3 },
+      { i: 'tock', p: 'x...x...x...x...', v: 0.42, pan: -0.3 },
+      { i: 'hat', p: '..x...x...x.g.x.', v: 0.42 },
+      { i: 'bass', p: ['0 . . . . . 0 . . . 1 . . . . .', '0 . . . . . 3 . . 1 . . 0 . -2 .'], v: 1, len: 3.4 },
+      { i: 'pluck', p: ['. . . . 12 . . . . . . . 13 . . .', '. . . . 12 . . . 13 . . 12 . . . .'], v: 0.5, from: 2, pan: 0.2, len: 1 },
+      { i: 'heart', p: ['X...............', '................'], v: 0.45, from: 2 },
+    ],
+  },
+
+  // tiles, echo, and a train you can hear but not see
+  station: {
+    root: 0, tone: 15000, hit: 1,
+    parts: [
+      { i: 'kick', p: ['X..x..X..x..X.x.', 'X..x..X..x..X.xx'], v: 1 },
+      { i: 'snare', p: ['....X.......X...', '....X.......X..x'], v: 0.72, wet: 0.45 },
+      { i: 'clank', p: ['..x.....x.x.....', '..x...x...x...x.'], v: 0.36, pan: 0.45, wet: 0.5 },
+      { i: 'tock', p: 'x...x...x...x...', v: 0.44, pan: -0.25, wet: 0.2 },
+      { i: 'wood', p: '..x...x...x...x.', v: 0.4, pan: 0.25, wet: 0.2 },
+      { i: 'hat', p: 'xgxgxgxgxgxgxgxg', v: 0.28 },
+      { i: 'bass', p: ['0 . 0 . 3 . 0 . 0 . 5 . 3 . 0 -2', '0 . 0 . 3 . 0 . 6 . 5 . 3 . 5 7'], v: 0.82, len: 1.6 },
+      { i: 'pluck', p: ['12 . . 15 . . 17 . . 15 . . 12 . 10 .', '12 . . 15 . . 19 . . 17 . . 15 . 12 .'], v: 0.46, from: 2, wet: 0.5, pan: -0.15 },
+      { i: 'taiko', p: ['X.......x.......', '........x..x..x.'], v: 0.7, from: 4, wet: 0.25, len: 2.2 },
+    ],
+  },
+
+  // rail joints, and one note that will not resolve
+  train: {
+    root: 1, tone: 11000, hit: 1,
+    parts: [
+      { i: 'clank', p: 'X.x.....X.x.....', v: 0.42, pan: -0.2, wet: 0.12 },
+      { i: 'kick', p: 'X...X...X...X...', v: 1 },
+      { i: 'taiko', p: ['X..X..X..X..X.X.', 'X..X..X..X..XxXx'], v: 0.55, from: 1, len: 2.2 },
+      { i: 'snare', p: ['....X..x....X..x', '....X..x....X.xX'], v: 0.72 },
+      { i: 'hat', p: 'gxgxgxgxgxgxgxgx', v: 0.3, pan: 0.2 },
+      { i: 'bass', p: ['0 0 . 0 0 . 0 0 . 0 0 . 1 1 . 1', '0 0 . 0 0 . 0 0 . 0 0 . 3 3 1 1'], v: 0.86, len: 1.2 },
+      { i: 'strings', p: 'x...............', v: 0.2, from: 3 },
+      { i: 'pluck', p: ['12 12 12 12 12 12 12 12 13 13 13 13 13 13 13 13', '12 12 12 12 12 12 12 12 15 15 15 15 13 13 13 13'], v: 0.34, from: 5, pan: 0.3, len: 1 },
+    ],
+  },
+
+  // typing, and the key goes up every time you look at the clock
+  office: {
+    root: 3, tone: 17000, hit: 1, lift: (bar) => Math.min(5, Math.floor(bar / 2)),
+    parts: [
+      { i: 'type', p: ['x.xx.xxx.xx.x.xx', 'xx.x.xx.xxxx.x.x'], v: 0.5, pan: 0.4 },
+      { i: 'type', p: ['.x..x...x..x.x..', '..x.x..x....x.x.'], v: 0.36, pan: -0.45 },
+      { i: 'kick', p: ['X..x..X..x..X.x.', 'X..x..X.X.x.X.xx'], v: 1 },
+      { i: 'snare', p: ['....X.......X...', '....X.......X.XX'], v: 0.78 },
+      { i: 'tock', p: 'x...x...x...x...', v: 0.46 },
+      { i: 'hat', p: 'x.xxx.xxx.xxx.xx', v: 0.28, pan: 0.15 },
+      { i: 'bass', p: ['0 . 0 0 . 0 . 3 . 3 . 5 . 6 . 7', '0 . 0 0 . 0 . 3 . 6 . 5 . 3 . -2'], v: 0.82, len: 1.4 },
+      { i: 'pluck', p: ['12 12 . 15 . 12 . 17 . 15 . 12 . 10 . 12', '12 12 . 15 . 12 . 18 . 17 . 15 . 12 . 10'], v: 0.5, from: 2, pan: -0.25, wet: 0.12 },
+      { i: 'ding', p: ['................', '..............x.'], v: 0.3, pan: 0.5, wet: 0.2 },
+      { i: 'taiko', p: ['X...............', '........X..X..X.'], v: 0.7, from: 4, len: 2.2 },
+    ],
+  },
+
+  // nine o'clock and one second
+  late: {
+    root: 0, tone: 5200,
+    parts: [
+      { i: 'heart', p: 'X...............', v: 0.8 },
+      { i: 'drone', p: ['x...............', '................'], v: 0.42 },
+      { i: 'tock', p: 'x.......x.......', v: 0.28, wet: 0.4 },
+      {
+        i: 'hipluck', v: 0.32, wet: 0.8, from: 2, pan: -0.1,
+        p: ['12 . . . . . 10 . . . . . 7 . . .', '5 . . . . . . . 3 . . . . . . .', '0 . . . . . . . . . . . . . . .', '. . . . . . . . . . . . . . . .'],
+      },
+    ],
+  },
+};
+
+export interface Hit {
+  i: Instrument;
+  v: number;
+  rate: number;
+  pan: number;
+  wet: number;
+  /** Seconds, or 0 to let it ring. */
+  len: number;
+}
+
+/** Desk settings: how loud each player is before anyone reads the score. */
+const TRIM: Partial<Record<Instrument, number>> = { bass: 0.62, kick: 0.92, taiko: 0.8, hat: 2.6, open: 2.3, snare: 1.3, wood: 1.5, tock: 1.35, clap: 1.3, clank: 1.35, ratchet: 2.4, type: 1.7, pluck: 1.45, hipluck: 1.5, strings: 1.3, ding: 1.4, drum: 0.9, drone: 0.7 };
+
+const LOUD: Record<string, number> = { X: 1, x: 0.72, g: 0.32 };
+const cache = new Map<string, (string | null)[]>();
+const cells = (bar: string) => {
+  let c = cache.get(bar);
+  if (!c) cache.set(bar, (c = (bar.includes(' ') ? bar.split(' ') : [...bar]).map((x) => (x === '.' ? null : x))));
+  return c;
+};
+
+/** Everything that sounds on one sixteenth. `tension` is 0..1, `lift` transposes the lot. */
+export function hitsAt(name: Section, step: number, tension: number, lift: number): Hit[] {
+  const song = SONGS[name];
+  if (!song) return [];
+  const bar = Math.floor(step / 16);
+  const at = step % 16;
+  const key = song.root + lift + (song.lift?.(bar) ?? 0);
+  const out: Hit[] = [];
+  const add = (i: Instrument, v: number, semi = 0, pan = 0, wet = 0, len = 0) => out.push({ i, v: v * (TRIM[i] ?? 1), rate: Math.pow(2, semi / 12), pan, wet, len });
+  if (step === 0 && song.hit) {
+    add('impact', 0.95 * song.hit, 0, 0, 0.12);
+    add('cymbal', 0.42 * song.hit, 0, 0.1, 0.15);
+    add('stab', 0.4 * song.hit, key > 6 ? key - 12 : key, 0, 0.2);
+  }
+  const swell = song.swell ? 0.3 + 0.7 * Math.min(1, step / 28) : 1;
+  for (const part of song.parts) {
+    if (bar < (part.from ?? 0)) continue;
+    const list = typeof part.p === 'string' ? [part.p] : part.p;
+    const c = cells(list[bar % list.length]!)[at];
+    if (c === null || c === undefined) continue;
+    const tuned = TUNED[part.i];
+    const pitched = tuned !== undefined;
+    // the first of each pair leans harder: it is what makes it run rather than march
+    const accent = pitched ? (at % 4 === 0 ? 1 : at % 2 === 0 ? 0.86 : 0.76) : LOUD[c]!;
+    add(part.i, part.v * accent * swell, pitched ? tuned + key + Number(c) : part.i === 'strings' || part.i === 'drone' ? key : 0, part.pan, part.wet, (part.len ?? 0) * SIXTEENTH);
+  }
+  if (tension > 0.02 && song.hit) {
+    if (at % 2 === 0) add('wood', 0.55 * tension, at % 4 === 0 ? 5 : 0, at % 4 === 0 ? -0.5 : 0.5);
+    if (at === 0) add('strings', 0.34 * tension, key, 0, 0.1);
+    if (at % 8 === 0) add('heart', 0.7 * tension);
+  }
+  return out;
+}

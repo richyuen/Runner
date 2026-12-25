@@ -1,0 +1,88 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>listen</title>
+<script type="module">
+  import { Engine } from '/src/audio/Engine.ts';
+  import { EFFECTS, INSTRUMENTS, room } from '/src/audio/dsp.ts';
+  import { SONGS } from '/src/audio/score.ts';
+
+  const SR = 44100;
+  const names = { sections: Object.keys(SONGS).filter((k) => SONGS[k]), effects: Object.keys(EFFECTS) };
+  /** Rises in loudness, counted the way an ear would: short windows against a slower average. */
+  const onsets = (x) => {
+    const hop = 441;
+    let slow = 0, prev = 0, n = 0, wait = 0;
+    for (let i = 0; i + hop < x.length; i += hop) {
+      let e = 0;
+      for (let k = 0; k < hop; k++) e += x[i + k] ** 2;
+      e = Math.sqrt(e / hop);
+      if (--wait < 0 && e > prev * 1.35 && e > slow * 1.12 && e > 0.01) { n++; wait = 5; }
+      slow += (e - slow) * 0.12;
+      prev = e;
+    }
+    return n / (x.length / SR);
+  };
+  /** One-pole split into below 160 Hz, up to 2.5 kHz, and the rest. */
+  const split = (x) => {
+    const a = 1 - Math.exp((-2 * Math.PI * 160) / SR), b = 1 - Math.exp((-2 * Math.PI * 2500) / SR);
+    const low = new Float32Array(x.length);
+    let l1 = 0, l2 = 0, m1 = 0, m2 = 0, eL = 0, eM = 0, eH = 0;
+    for (let i = 0; i < x.length; i++) {
+      l1 += (x[i] - l1) * a; l2 += (l1 - l2) * a;
+      m1 += (x[i] - m1) * b; m2 += (m1 - m2) * b;
+      low[i] = l2;
+      eL += l2 * l2; eM += (m2 - l2) ** 2; eH += (x[i] - m2) ** 2;
+    }
+    // how far the bottom end drops between hits: a steady drone scores 0
+    const hop = 882, e = [];
+    for (let i = 0; i + hop < low.length; i += hop) {
+      let s = 0;
+      for (let k = 0; k < hop; k++) s += low[i + k] ** 2;
+      e.push(10 * Math.log10(s / hop + 1e-9));
+    }
+    e.sort((p, q) => p - q);
+    const at = (q) => e[Math.floor(q * (e.length - 1))];
+    const all = eL + eM + eH;
+    return { bands: [eL, eM, eH].map((v) => Math.round((100 * v) / all)), gaps: +(at(0.9) - at(0.1)).toFixed(1) };
+  };
+  const waves = [];
+  window.__listen = {
+    names: () => names,
+    prepare() {
+      const t = performance.now();
+      for (const [k, f] of Object.entries({ ...INSTRUMENTS, ...EFFECTS })) waves.push([k, f()]);
+      const [l, r] = room(1.7, 5200);
+      waves.push(['room.l', l], ['room.r', r]);
+      return performance.now() - t;
+    },
+    async render(job, seconds) {
+      if (job.effects) seconds = names.effects.length * 0.9 + 3;
+      const ctx = new OfflineAudioContext(2, SR * seconds, SR);
+      const e = new Engine();
+      for (const [k, w] of waves) e.learn(k, w);
+      e.attach(ctx);
+      if (job.effects) {
+        // the engine plays effects at "now", so stop the clock at each one
+        names.effects.forEach((n, i) => ctx.suspend(0.05 + i * 0.9).then(() => (e.sfx(n), ctx.resume())));
+      } else {
+        e.tension(job.tension);
+        e.section(job.section);
+        e.pump(seconds);
+      }
+      const b = await ctx.startRendering();
+      const l = b.getChannelData(0), r = b.getChannelData(1);
+      const pcm = new Int16Array(l.length * 2);
+      let clipped = 0;
+      for (let i = 0; i < l.length; i++) {
+        for (const [c, v] of [[0, l[i]], [1, r[i]]]) {
+          if (Math.abs(v) >= 1) clipped++;
+          pcm[i * 2 + c] = Math.max(-1, Math.min(1, v)) * 32767;
+        }
+      }
+      const bytes = new Uint8Array(pcm.buffer);
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return { pcm: btoa(s), onsets: +onsets(l).toFixed(1), clipped, ...split(l) };
+    },
+  };
+</script>

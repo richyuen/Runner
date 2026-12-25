@@ -1,4 +1,4 @@
-export type Action = 'left' | 'right' | 'up' | 'down' | 'start' | 'pause' | 'mute' | 'calm';
+export type Action = 'left' | 'right' | 'up' | 'down' | 'start' | 'pause' | 'mute' | 'calm' | 'restart';
 
 const KEYS: Record<string, Action> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
@@ -12,24 +12,30 @@ export class Input {
   onAction: (a: Action) => void = () => {};
   /** Called on the first real gesture, when the browser will let audio start. */
   onGesture: () => void = () => {};
+  /** Fingers or a mouse: decides which instructions to show. */
+  onTouch: (on: boolean) => void = () => {};
   private pads = new Map<number, string>();
-  touch = false;
 
   constructor(el: HTMLElement) {
     addEventListener('keydown', (e) => {
       const a = KEYS[e.code];
       if (!a || e.metaKey || e.ctrlKey || e.altKey) return;
+      // a focused button keeps its own keys
+      if (document.activeElement instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space')) return this.onGesture();
       e.preventDefault();
       if (e.repeat) return;
       this.onGesture();
+      this.onTouch(false);
       this.onAction(a);
     });
+    // buttons in the overlay count as a gesture too
+    addEventListener('pointerup', () => this.onGesture());
     let id = -1;
     let x = 0;
     let y = 0;
     let moved = false;
     el.addEventListener('pointerdown', (e) => {
-      this.touch = e.pointerType === 'touch';
+      this.onTouch(e.pointerType === 'touch');
       id = e.pointerId;
       x = e.clientX;
       y = e.clientY;

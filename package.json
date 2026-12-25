@@ -10,15 +10,19 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "setup:blender": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/setup-blender.ps1",
-    "assets": "node tools/build-assets.mjs"
+    "assets": "node tools/build-assets.mjs",
+    "fonts": "node tools/build-fonts.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@fontsource/anton": "^6.0.0",
+    "@fontsource/zcool-qingke-huangyou": "^6.0.0",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "puppeteer-core": "^26.3.0",
+    "subset-font": "^2.10.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

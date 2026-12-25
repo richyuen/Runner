@@ -13,6 +13,8 @@ export interface Zone extends Omit<LevelSpec, 'script'> {
   id: ZoneId;
   glyph: string;
   word: string;
+  /** As in "Day 3 ended on the bus." */
+  place: string;
   look: LookName;
   music: Section;
   /** Multiplier on the day's cruising speed. */
@@ -46,7 +48,7 @@ const wander = (s: number, a: number, b: number) => {
 
 export const ZONES: Record<ZoneId, Zone> = {
   street: {
-    id: 'street', glyph: '跑', word: 'RUN', look: 'street', music: 'street', pace: 1, outdoors: true,
+    id: 'street', glyph: '跑', word: 'Run', place: 'on the street', look: 'street', music: 'street', pace: 1, outdoors: true,
     kinds: ['fence', 'heap', 'cabbages', 'works', 'boxes', 'pipe', 'boom', 'washing', 'van', 'cart', 'trike', 'bus', 'taxi', 'sedan', 'courier', 'oncoming', 'slowbus'],
     spacing: 2.3, seconds: 13.5, lead: 30, tail: 58, fill: 0.62, limitX: 3.4, limitY: 9, ahead: 185, ground: flat,
     angles: [angle(), LOW, angle(), LEAN_L, HIGH, LEAN_R],
@@ -85,7 +87,7 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   bike: {
-    id: 'bike', glyph: '追', word: 'CHASE', look: 'bike', music: 'bike', pace: 1.36, outdoors: true,
+    id: 'bike', glyph: '追', word: 'Chase', place: 'on the bike', look: 'bike', music: 'bike', pace: 1.36, outdoors: true,
     kinds: ['fence', 'heap', 'cabbages', 'works', 'boom', 'pipe', 'washing', 'van', 'cart', 'trike', 'taxi', 'sedan', 'courier', 'oncoming', 'slowbus'],
     spacing: 2.3, seconds: 9.5, lead: 40, tail: 74, fill: 0.55, limitX: 3.4, limitY: 9, ahead: 200, ground: flat,
     angles: [angle({ y: 1.75, z: 3.9, fov: 78 }), angle({ x: 0.95, y: 0.62, z: 3.2, ly: 1.2, lz: 10, fov: 88 }), HIGH, LEAN_R, angle({ y: 1.75, z: 3.9, fov: 78 }), LEAN_L],
@@ -103,7 +105,7 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   bus: {
-    id: 'bus', glyph: '挤', word: 'SQUEEZE', look: 'bus', music: 'bus', pace: 0.74, outdoors: true,
+    id: 'bus', glyph: '挤', word: 'Squeeze', place: 'on the bus', look: 'bus', music: 'bus', pace: 0.74, outdoors: true,
     kinds: ['crowd2', 'crowd3', 'bags', 'nap', 'carpet', 'walker'],
     spacing: 1.45, seconds: 7.5, lead: 17, tail: 12, fill: 0.85, pack: true, limitX: 2.0, limitY: 2.06, ahead: 78, ground: flat,
     angles: [angle({ x: 0.1, y: 1.78, z: 2.9, ly: 1.05, fov: 78 }), angle({ x: 0.7, y: 0.72, z: 2.5, lx: -0.1, ly: 1.2, fov: 88 }), angle({ x: -0.8, y: 1.5, z: 2.4, lx: 0.2, ly: 1.1, fov: 86, roll: 0.13 }), angle({ x: 0.8, y: 1.5, z: 2.4, lx: -0.2, ly: 1.1, fov: 86, roll: -0.13 })],
@@ -127,7 +129,7 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   station: {
-    id: 'station', glyph: '赶', word: 'HURRY', look: 'station', music: 'station', pace: 0.98, outdoors: false,
+    id: 'station', glyph: '赶', word: 'Hurry', place: 'in the station', look: 'station', music: 'station', pace: 0.98, outdoors: false,
     kinds: ['belt', 'wetfloor', 'suitcases', 'lowsign', 'pillar', 'vending', 'trolley', 'queue', 'walker'],
     spacing: 2.1, seconds: 10.5, lead: 14, tail: 26, fill: 0.62, limitX: 3.6, limitY: 3.05, ahead: 115,
     clear: [[STAIR.at - 7, STAIR.at + STAIR.run + 5]],
@@ -153,7 +155,7 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   train: {
-    id: 'train', glyph: '熬', word: 'ENDURE', look: 'train', music: 'train', pace: 0.8, outdoors: true,
+    id: 'train', glyph: '熬', word: 'Endure', place: 'on the metro', look: 'train', music: 'train', pace: 0.8, outdoors: true,
     kinds: ['crowd2', 'crowd3', 'crowd3', 'bags', 'nap', 'carpet', 'walker'],
     spacing: 1.55, seconds: 10.5, lead: 17, tail: 12, fill: 0.92, pack: true, limitX: 2.15, limitY: 2.2, ahead: 74, ground: flat,
     angles: [angle({ x: 0.1, y: 1.85, z: 2.95, ly: 1.05, fov: 80 }), angle({ x: -0.85, y: 0.78, z: 2.5, lx: 0.1, ly: 1.2, fov: 90 }), angle({ x: 0.9, y: 1.6, z: 2.4, lx: -0.2, ly: 1.1, fov: 86, roll: -0.15 }), angle({ x: 0, y: 2.12, z: 3.3, ly: 0.75, lz: 6, fov: 82 }), angle({ x: -0.9, y: 1.6, z: 2.4, lx: 0.2, ly: 1.1, fov: 86, roll: 0.15 })],
@@ -188,7 +190,7 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   office: {
-    id: 'office', glyph: '卷', word: 'GRIND', look: 'office', music: 'office', pace: 0.94, outdoors: false,
+    id: 'office', glyph: '卷', word: 'Grind', place: 'in the office', look: 'office', music: 'office', pace: 0.94, outdoors: false,
     kinds: ['chair', 'files', 'desk', 'banner', 'copier', 'cooler', 'partition', 'meeting', 'walker'],
     spacing: 1.95, seconds: 10.5, lead: 18, tail: 20, fill: 0.68, limitX: 3.4, limitY: 2.6, ahead: 100, ground: flat,
     angles: [angle({ y: 1.95, z: 3.1 }), LOW, LEAN_L, angle({ x: 0, y: 2.55, z: 3.7, ly: 0.5, lz: 7, fov: 76 }), LEAN_R],
