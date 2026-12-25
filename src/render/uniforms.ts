@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import palette from './palette.json';
-import { makeBristle, makeHatch, makeNoise } from './textures';
+import { makeBristle, makeNoise } from './textures';
 
 export type PaletteName = keyof typeof palette;
 export const PALETTE_NAMES = Object.keys(palette) as PaletteName[];
@@ -12,12 +12,13 @@ export const hex = (h: string) => {
   return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 };
 
-/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 2 = gives off light, 3 = glass, 4 = pickups: flat, bright, never lost in the fog. */
+/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 2 = gives off light, 3 = glass, 4 = pickups: flat, bright, never lost in the fog, 5 = other people's skin: hardly hatched, 6 = an accent painted onto the colour before it in the list, with no line round it. */
 const KIND: Partial<Record<PaletteName, number>> = {
-  orange: 1, orangedark: 1, blue: 1, bluedark: 1, skin: 1, blush: 1,
+  orange: 1, orangedark: 1, blue: 1, bluedark: 1, skin: 1, blush: 6, knit: 6, fold: 6,
   lamp: 2, screen: 2, glasslit: 2,
   glass: 3,
-  signal: 4,
+  signal: 4, title: 4,
+  skin2: 5,
 };
 
 export const PAL = PALETTE_NAMES.map((n) => {
@@ -33,7 +34,6 @@ export const U = {
   uBoil: u(new THREE.Vector2()),
   uPal: u(PAL),
   uNoise: u(makeNoise() as THREE.Texture),
-  uHatch: u(makeHatch() as THREE.Texture),
   uBristle: u(makeBristle() as THREE.Texture),
   uSunDir: u(new THREE.Vector3(0.45, 0.6, -0.55).normalize()),
   uLit: u(new THREE.Vector3(1.1, 1.05, 0.93)),
@@ -47,14 +47,18 @@ export const U = {
   /** x: sideways curve, y: vertical curve, z: flat distance ahead, w: player z */
   uBend: u(new THREE.Vector4(0, 0, 8, 0)),
   uHatchAmt: u(1),
+  /** The width of one pixel of a 1080p page, in pixels of the drawing. Every pen is measured in these. */
+  uPen: u(1),
   uGlow: u(1),
   /** Crowd lean from the train: x sideways, y fore-aft, z jitter */
   uSway: u(new THREE.Vector3()),
   uShadowMap: u(null as THREE.Texture | null),
   uShadowPad: { value: 0.05 },
+  /** How much ground one dot of the shadow map covers, in metres. */
+  uShadowTexel: { value: 0.017 },
   uShadowMat: u(new THREE.Matrix4()),
   uShadowAmt: u(1),
-  /** Half a pixel per metre of depth: keeps cables and twigs from breaking up into dashes. */
+  /** Half a pen's width per metre of depth: keeps cables and twigs from breaking up into dashes. */
   uThin: u(0.001),
   /** What has settled on anything facing up: its colour, and how much of it there is, 0..1 */
   uCover: u(new THREE.Vector4(1, 1, 1, 0)),

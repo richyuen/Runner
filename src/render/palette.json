@@ -17,8 +17,10 @@
   "kerb": "#a3a498",
   "busblue": "#4f7090",
   "blue": "#5f8cbd",
+  "fold": "#44699a",
   "bluedark": "#3c5c80",
   "orange": "#f2591a",
+  "knit": "#b8400f",
   "orangedark": "#c9430d",
   "skin": "#ecc9a8",
   "blush": "#dd8a66",
@@ -39,5 +41,6 @@
   "tactile": "#b3a566",
   "wood": "#8a7a62",
   "lamp": "#fff6da",
-  "signal": "#ff6a20"
+  "signal": "#ff6a20",
+  "title": "#e85e1e"
 }

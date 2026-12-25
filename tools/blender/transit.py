@@ -118,8 +118,8 @@ def strap():
     """Hinged at the origin; the game swings it."""
     B = MB()
     B.bbox((-.016, -.008, -.24), (.016, .008, .02), 'char')
-    pts = [V(0, math.sin(a) * .062, -.305 + math.cos(a) * .062) for a in [TAU * i / 10 for i in range(10)]]
-    B.tube(pts, .012, 5, 'cream', closed=True)
+    pts = [V(0, math.sin(a) * .062, -.305 + math.cos(a) * .062) for a in [TAU * i / 22 for i in range(22)]]
+    B.tube(pts, .012, 7, 'cream', closed=True)
     return reg(B, 'strap', 60)
 
 
@@ -168,6 +168,55 @@ bus_in()
 # ---------------------------------------------------------------------------
 # Station
 # ---------------------------------------------------------------------------
+def poster(B, m, w, h, rng, word=None):
+    """Something to ignore on the way past: flat shapes in a few colours. m puts x right, y up and z out of the wall."""
+    def q(x0, y0, x1, y1, z, c):
+        B.add([m @ V(x0, y0, z), m @ V(x1, y0, z), m @ V(x1, y1, z), m @ V(x0, y1, z)], [(0, 1, 2, 3)], c)
+
+    def shape(pts, z, c):
+        B.add([m @ V(x, y, z) for x, y in pts], [tuple(range(len(pts)))], c)
+    disc = lambda x, y, r, n=18: [(x + math.cos(TAU * i / n) * r, y + math.sin(TAU * i / n) * r) for i in range(n)]
+    B.box((0, 0, .012), (w + .12, h + .12, .03), 'char', m=m)
+    back, one, two, pen = rng.choice([('cream', 'busblue', 'red', 'ink'), ('busblue', 'cream', 'ochre', 'paper'), ('paper', 'red', 'slate', 'ink'), ('ochre', 'ink', 'cream', 'ink'), ('slate', 'cream', 'red', 'paper'), ('red', 'cream', 'ink', 'paper')])
+    q(-w / 2, -h / 2, w / 2, h / 2, .030, back)
+    kind = rng.randrange(4) if word is None else 4
+    if kind == 0:                                           # flats for sale: a sun behind towers
+        shape(disc(w * .16, h * .16, h * .22), .033, two)
+        x = -w * .44
+        while x < w * .40:
+            b, t = rng.uniform(.10, .18) * w, rng.uniform(-.08, .30) * h
+            q(x, -h * .30, x + b, t, .036, one)
+            for k in range(3):
+                q(x + b * .25, t - h * (.07 + .09 * k), x + b * .75, t - h * (.04 + .09 * k), .038, back)
+            x += b * 1.12
+    elif kind == 1:                                         # a face that is doing better than you
+        shape(disc(0, h * .14, h * .17), .033, 'skin2')
+        shape([(-h * .36, -h * .30), (h * .36, -h * .30), (h * .25, -h * .06), (h * .08, -h * .01), (-h * .08, -h * .01), (-h * .25, -h * .06)], .036, one)
+        shape([(-h * .18, h * .14), (h * .18, h * .14), (h * .17, h * .28), (0, h * .36), (-h * .17, h * .28)], .038, 'ink')
+    elif kind == 2:                                         # an arrow going up
+        shape([(-w * .42, -h * .28), (-w * .30, -h * .28), (w * .22, h * .14), (w * .15, h * .23)], .033, one)
+        shape([(w * .04, h * .33), (w * .28, -h * .01), (w * .40, h * .40)], .036, two)
+    elif kind == 3:                                         # a bowl of noodles, steaming
+        shape([(-h * .34, h * .02), (-h * .20, -h * .27), (h * .20, -h * .27), (h * .34, h * .02)], .033, one)
+        for x in (-.15, 0, .15):
+            q(x * h - .02, h * .09, x * h + .02, h * (.36 - abs(x)), .036, two)
+    else:
+        B.merge(text(word, h * .62, .003, pen, m @ Matrix.Translation((0, h * .08, .034)), bold=.012))
+    for i in range(2):                                      # small print
+        q(-w * .42, -h * (.38 + .06 * i), w * (.42 - .3 * i * rng.random()), -h * (.355 + .06 * i), .036, pen)
+
+
+def louvre():
+    """Lies on top of the station ceiling, where nobody sees it: the sun comes past it in slanting bands."""
+    B = MB()
+    h = 6.0
+    B.prism([(-13, -h - 3.2), (9, -h + 2.2), (9, -h + 8.6), (-13, -h + 3.2)], 4.05, 4.15, 'ink')
+    return reg(B, 'louvre', None)
+
+
+louvre()
+
+
 def platform():
     L = 12.0
     h = L / 2
@@ -210,6 +259,8 @@ def platform():
         B.bbox((6.47, y - 1.15, 1.05), (6.51, y + 1.15, 2.15), 'screen')
     B.merge(text('加油', .80, .010, 'ink', Matrix.Translation((6.465, -3.6, 1.6)) @ FACE_STREET))
     B.merge(text('别迟到', .66, .010, 'ink', Matrix.Translation((6.465, 3.6, 1.6)) @ FACE_STREET))
+    prng = random.Random(4)
+    poster(B, Matrix.Translation((6.60, 0, 1.62)) @ FACE_STREET, 1.5, 1.05, prng)
     B.rbox((6.15, 0, .42), (.5, 2.2, .07), 'wood', .02)
     for y in (-.8, .8):
         B.bbox((5.95, y - .04, 0), (6.35, y + .04, .40), 'char')
@@ -245,10 +296,10 @@ hang_sign('sign_line', '5 号线', '←')
 
 def pillar():
     B = MB()
-    B.cyl((0, 0, 0), (0, 0, 3.7), .42, .42, 16, 'pale')
-    B.cyl((0, 0, 0), (0, 0, .22), .46, .46, 16, 'char')
-    B.cyl((0, 0, 1.45), (0, 0, 2.0), .43, .43, 16, 'busblue')
-    B.cyl((0, 0, 3.4), (0, 0, 3.7), .50, .56, 16, 'steel')
+    B.cyl((0, 0, 0), (0, 0, 3.7), .42, .42, 24, 'pale')
+    B.cyl((0, 0, 0), (0, 0, .22), .46, .46, 24, 'char')
+    B.cyl((0, 0, 1.45), (0, 0, 2.0), .43, .43, 24, 'busblue')
+    B.cyl((0, 0, 3.4), (0, 0, 3.7), .50, .56, 24, 'steel')
     return reg(B, 'pillar')
 
 
@@ -315,6 +366,7 @@ gate()
 def stairs():
     """One flight, dropping 4.8 m over 10 m in the direction of travel. Spun round, it climbs."""
     n, run, drop, W = 26, 10.0, 4.8, 4.2
+    rng = random.Random(12)
     B = MB()
     for i in range(n):
         y0, y1 = run * i / n, run * (i + 1) / n
@@ -326,10 +378,11 @@ def stairs():
         x = s * W
         a, b = min(x, x + s * .3), max(x, x + s * .3)
         B.prism([(-.6, -1.0), (run + .6, -drop - 1.0), (run + .6, -drop + 3.7), (-.6, 3.7)], a, b, 'pale', axis='x')
-        for k in range(8):
-            t = (k + .5) / 8
+        for k in range(6):
+            t = (k + .5) / 6
             y, z = run * t, -drop * t
-            B.box((x - s * .012, y, z + 1.75), (.02, .9, .8), 'screen' if k % 3 == 1 else 'fog', r=(-math.degrees(math.atan2(drop, run)), 0, 0))
+            m = Matrix.Translation((x - s * .002, y, z + 1.85)) @ (FACE_STREET if s > 0 else FACE_RIGHT)
+            poster(B, m, 1.15, 1.35, rng, {1: '快', 4: '忍'}.get(k) if s > 0 else {0: '早', 3: '冲'}.get(k))
         for dx in ((W - .14) * s, 1.05 * s):
             B.cyl((dx, 0, .92), (dx, run, -drop + .92), .028, .028, 6, 'paper')
             for k in range(6):

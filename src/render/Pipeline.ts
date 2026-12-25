@@ -11,9 +11,9 @@ export const SUN_SPAN = 34;
 export const FX = {
   /** Outline weight and strength, hand wobble in pixels, and how much light is scratched into the dark. */
   uLine: u(new THREE.Vector4(1, 0.95, 1.5, 0.35)),
-  /** Shutter time in seconds; longer smears more. */
+  /** Shutter time in seconds; the longer it is, the longer the hairs. */
   shutter: 1 / 75,
-  /** Dry-brush streaks laid over fast movement. */
+  /** Pen strokes laid over fast movement. */
   uStreak: u(0.6),
   /** Vanishing point of the current motion, in uv. */
   uFoe: u(new THREE.Vector2(0.5, 0.55)),
@@ -56,13 +56,28 @@ uniform sampler2D uNoise;
 uniform sampler2D uBristle;
 const vec3 INK = vec3(0.063, 0.073, 0.084);
 const vec3 PAPER = vec3(0.957, 0.933, 0.867);
+// rain and snow fall in front of the drawing: they have no outline and cause none
+const float FLECK = 1024.0;
 float luma(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+uint scramble(uint x) {
+  x ^= x >> 16;
+  x *= 0x7feb352du;
+  x ^= x >> 15;
+  x *= 0x846ca68bu;
+  return x ^ (x >> 16);
+}
+vec4 dice(uint x) {
+  uint v = scramble(x);
+  return vec4(v & 255u, (v >> 8) & 255u, (v >> 16) & 255u, v >> 24) / 255.0;
+}
 `;
 
+/** Runs at the size of the drawing, which is larger than the page: shrinking it is what makes the lines clean. */
 const INK_FRAG = /* glsl */ `${COMMON}
 uniform sampler2D tColor;
 uniform sampler2D tInfo;
 uniform vec4 uLine;
+uniform float uPen;
 uniform mat4 uInvProj;
 uniform mat4 uCamWorld;
 uniform vec3 uSunDir;
@@ -72,7 +87,6 @@ uniform vec3 uSunGlow;
 uniform float uCloud;
 uniform vec4 uFog;
 uniform float uHalo;
-uniform float uHeroId;
 
 vec3 sky(vec2 uv) {
   vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
@@ -89,92 +103,106 @@ vec3 sky(vec2 uv) {
   return c;
 }
 
-// rain and snow fall in front of the drawing: they have no outline and cause none
-const float FLECK = 1024.0;
-vec4 behind(vec4 s, vec4 c) { return s.w >= FLECK ? c : s; }
+vec4 tap(vec2 p, vec4 c) {
+  vec4 s = textureLod(tInfo, p, 0.0);
+  return s.w >= FLECK ? c : s;
+}
+float inv(float z) { return z <= 0.0 ? 1e-4 : 1.0 / max(z, 0.05); }
 
-vec2 crossEdge(vec2 p, vec2 r, vec4 c) {
-  vec4 a = behind(texture(tInfo, p + vec2(r.x, r.y)), c);
-  vec4 b = behind(texture(tInfo, p - vec2(r.x, r.y)), c);
-  vec4 d = behind(texture(tInfo, p + vec2(-r.x, r.y)), c);
-  vec4 e = behind(texture(tInfo, p - vec2(-r.x, r.y)), c);
-  // 1/z is linear across a flat surface, so its second difference only fires on real depth breaks
-  float ic = 1.0 / max(c.z, 0.05);
-  vec4 iz = 1.0 / max(vec4(a.z, b.z, d.z, e.z), 0.05);
-  float dd = max(abs(iz.x + iz.y - 2.0 * ic), abs(iz.z + iz.w - 2.0 * ic)) / ic;
-  float depth = smoothstep(0.018, 0.075, dd);
-  vec4 nd = vec4(distance(a.xy, c.xy), distance(b.xy, c.xy), distance(d.xy, c.xy), distance(e.xy, c.xy));
-  float nrm = smoothstep(0.30, 0.75, max(max(nd.x, nd.y), max(nd.z, nd.w)));
-  float id = step(0.5, abs(a.w - c.w) + abs(b.w - c.w) + abs(d.w - c.w) + abs(e.w - c.w));
-  return vec2(depth, max(nrm * 0.75, id * 0.62));
+// 1/z is linear across a flat surface, so its second difference only fires on real breaks in depth.
+// x: this pixel is on the near side of one, y: on the far side. Only the near side is inked, so a
+// line is as wide as the pen that drew it and thin things stay thin.
+vec2 breaks(vec2 p, vec2 r, vec4 c) {
+  float ic = inv(c.z);
+  float x = 2.0 * ic - inv(tap(p + vec2(r.x, 0.0), c).z) - inv(tap(p - vec2(r.x, 0.0), c).z);
+  float y = 2.0 * ic - inv(tap(p + vec2(0.0, r.y), c).z) - inv(tap(p - vec2(0.0, r.y), c).z);
+  return smoothstep(0.028, 0.05, vec2(max(x, y), max(-x, -y)) / ic);
 }
 
 void main() {
   vec2 px = 1.0 / uRes;
-  float s = uRes.y / 1080.0;
-  // the hand is never quite steady: nudge where we look, and re-draw a few times a second
-  vec2 n1 = texture(uNoise, vUv * vec2(2.6, 1.5) + uBoil).rg - 0.5;
-  vec2 n2 = texture(uNoise, vUv * vec2(1.9, 1.2) - uBoil.yx + 0.37).gr - 0.5;
-  vec2 p1 = vUv + n1 * px * s * uLine.z * 2.4;
-  vec2 p2 = vUv + n2 * px * s * uLine.z * 5.0;
-
-  vec4 col = texture(tColor, vUv);
-  vec4 c0 = texture(tInfo, vUv);
+  vec2 asp = vec2(uRes.x / uRes.y, 1.0);
+  vec4 col = textureLod(tColor, vUv, 0.0);
+  vec4 c0 = textureLod(tInfo, vUv, 0.0);
   vec3 rgb = c0.z <= 0.0 ? sky(vUv) : col.rgb;
 
-  vec4 c1 = texture(tInfo, p1);
-  vec4 c2 = texture(tInfo, p2);
-  float near1 = c1.z <= 0.0 ? 200.0 : c1.z;
-  float weight = uLine.x * s * mix(1.55, 0.75, smoothstep(3.0, 40.0, near1));
-  vec2 e1 = crossEdge(p1, px * weight, c1);
-  vec2 e2 = crossEdge(p2, px * weight * 0.7, c2);
+  // the hand is sure but it is not a ruler: nudge where we look, and draw it afresh a few times a second
+  vec2 n1 = texture(uNoise, vUv * asp * 1.5 + uBoil).rg - 0.5;
+  vec2 n2 = texture(uNoise, vUv * asp * 1.1 - uBoil.yx + 0.37).gr - 0.5;
+  float pencil = texture(uNoise, vUv * asp * 5.0 + uBoil * 0.3).g;
+  float press = texture(uNoise, vUv * asp * 2.3 - uBoil * 0.7).g;
 
-  float pencil = texture(uNoise, vUv * vec2(9.0, 5.0) + uBoil * 0.3).g;
-  float line = max(e1.x, e1.y * (0.45 + 0.75 * pencil));
-  line = max(line, max(e2.x * 0.55, e2.y * 0.30) * smoothstep(0.35, 0.7, pencil));
+  vec2 p1 = vUv + n1 * px * uPen * uLine.z * 1.4;
+  vec4 c1 = tap(p1, c0);
+  float z1 = c1.z <= 0.0 ? 200.0 : c1.z;
+  float nib = uPen * uLine.x * mix(1.75, 0.85, smoothstep(2.0, 40.0, z1));
+  float wide = max(1.0, nib * (0.55 + 0.9 * press));
+  vec2 e = breaks(p1, px * wide, c1);
+
+  // creases and changes of paint get a finer pen, and only on one side
+  vec2 r2 = px * max(1.0, wide * 0.6);
+  vec4 f = tap(p1 + vec2(r2.x, 0.0), c1);
+  vec4 g = tap(p1 + vec2(0.0, r2.y), c1);
+  float crease = smoothstep(0.30, 0.48, max(distance(f.xy, c1.xy), distance(g.xy, c1.xy)));
+  float paint = step(0.5, abs(f.w - c1.w) + abs(g.w - c1.w));
+  float fine = max(crease * 0.9, paint * 0.7) * (1.0 - e.y) * (0.5 + 0.7 * pencil);
+
+  // here and there the outline is gone over a second time, a little off the first
+  vec2 p2 = vUv + n2 * px * uPen * uLine.z * 7.0;
+  vec4 c2 = tap(p2, c0);
+  float again = breaks(p2, px * max(1.0, nib * 0.55), c2).x * smoothstep(0.38, 0.62, pencil);
+  float line = max(max(e.x, fine), again * 0.75);
+
   // far things are drawn with a lighter hand
-  float fade = exp(-pow(near1 * uFog.x * 0.9, 1.6) * 1.1);
+  float fade = exp(-pow(z1 * uFog.x * 0.9, 1.6) * 1.1);
   line *= uLine.y * mix(0.05, 1.0, fade);
 
-  // gouache: a pale contour round whatever matters, so it reads at speed
-  if (uHalo > 0.0) {
-    float lit = 0.0;
+  // gouache: a thin pale contour round whatever matters, so it reads at speed
+  if (uHalo > 0.0 && c0.w >= 0.0) {
     float mine = c0.z <= 0.0 ? 1e3 : c0.z;
-    if (col.a < 0.2 || mine > 60.0) {
-      vec2 r = px * s;
-      for (int i = 0; i < 8; i++) {
-        float a = float(i) * 0.7854 + 0.39;
-        vec2 q = vUv + n1 * px * s * 2.0 + vec2(cos(a), sin(a)) * r * 3.4;
-        float f = textureLod(tColor, q, 0.0).a;
-        vec4 g = textureLod(tInfo, q, 0.0);
-        if (f > 0.2 && g.z > 0.0 && g.z < mine - 0.25 && g.w < uHeroId) lit = max(lit, 1.0 - smoothstep(45.0, 110.0, g.z));
-      }
+    float lit = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7854 + 0.39;
+      vec4 q = tap(p1 + vec2(cos(a), sin(a)) * px * uPen * (1.0 + 1.2 * press), c0);
+      if (q.w < 0.0 && q.z < mine - 0.25) lit = max(lit, 1.0 - smoothstep(45.0, 110.0, q.z));
     }
-    if (col.a < 0.2) rgb = mix(rgb, PAPER * 0.97, lit * uHalo * (0.75 + 0.35 * pencil));
+    lit *= uHalo * smoothstep(0.72, 0.40, luma(rgb)) * smoothstep(0.12, 0.3, pencil);
+    if (lit > 0.0) {
+      // a pale thing stands out by itself: only dark ones need it
+      vec3 thing = vec3(0.0);
+      for (int i = 0; i < 4; i++) {
+        float a = float(i) * 1.5708 + 0.39;
+        vec2 q = p1 + vec2(cos(a), sin(a)) * px * uPen * 3.5;
+        if (tap(q, c0).w < 0.0) thing = max(thing, textureLod(tColor, q, 0.0).rgb);
+      }
+      lit *= smoothstep(0.52, 0.34, luma(thing));
+    }
+    rgb = mix(rgb, PAPER * 0.92, lit);
+    line *= 1.0 - lit;
   }
   // pickups are drawn with a finer pen
-  if (col.a > 0.98 && c0.w < uHeroId) line *= 1.0 - 0.75 * smoothstep(9.0, 30.0, c0.z);
+  if (col.a > 0.98 && c0.w < 0.0) line *= 1.0 - 0.75 * smoothstep(9.0, 30.0, c0.z);
 
   // a stroke of white over the dark and a stroke of ink over the light
   if (c0.w >= FLECK) {
-    vec2 q = vUv + vec2(9.0, 3.0) * px * s;
-    vec4 g = texture(tInfo, q);
-    vec3 bg = g.z <= 0.0 ? sky(q) : texture(tColor, q).rgb;
+    vec2 q = vUv + vec2(9.0, 3.0) * px * uPen;
+    vec4 b = textureLod(tInfo, q, 0.0);
+    vec3 bg = b.z <= 0.0 ? sky(q) : textureLod(tColor, q, 0.0).rgb;
     float dark = smoothstep(0.62, 0.42, luma(bg));
     rgb = mix(bg, mix(INK * 2.0, PAPER, dark), mix(0.38, 0.80, dark));
     line = 0.0;
-  } else if (c1.w >= FLECK || c2.w >= FLECK) line *= 0.3;
+  }
 
-  float l = luma(rgb);
   // in the dark the line becomes a scratch of light on the lit side, scraperboard style
-  float dk = (1.0 - smoothstep(0.10, 0.26, l)) * uLine.w;
+  float dk = (1.0 - smoothstep(0.10, 0.26, luma(rgb))) * uLine.w;
   vec3 ink = mix(INK, vec3(0.66, 0.68, 0.64), dk * smoothstep(0.25, 0.75, pencil));
   rgb = mix(rgb, ink, clamp(line, 0.0, 1.0) * mix(1.0, 0.62, dk));
   oColor = vec4(rgb, col.a);
 }
 `;
 
-const SMEAR_FRAG = /* glsl */ `${COMMON}
+/** Runs at the size of the page. Speed is drawn, not blurred: edges grow hairs behind them, and a pen adds strokes. */
+const SPEED_FRAG = /* glsl */ `${COMMON}
 uniform sampler2D tInk;
 uniform sampler2D tInfo;
 uniform mat4 uInvProj;
@@ -184,23 +212,39 @@ uniform float uHeroId;
 uniform float uStreak;
 uniform vec2 uFoe;
 uniform vec2 uWhip;
+uniform float uPage;
+uniform float uSoft;
 
-void main() {
-  vec4 info = texture(tInfo, vUv);
-  float z = info.z <= 0.0 ? 400.0 : info.z;
-  bool hero = info.z > 0.0 && info.w >= uHeroId;
-  vec4 v = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+// where a point at this depth has come from since the shutter opened
+vec2 travel(vec2 uv, float z) {
+  vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
   vec3 vp = v.xyz / v.w;
   vp *= z / -vp.z;
   vec4 q = uPrevVP * (uCamWorld * vec4(vp, 1.0));
-  vec2 vel = q.w > 0.0 ? vUv - (q.xy / q.w * 0.5 + 0.5) : vec2(0.0);
-  vel += uWhip;
-  float len = length(vel * vec2(uRes.x / uRes.y, 1.0));
-  vel *= min(1.0, 0.16 / max(len, 1e-5));
-  len = min(len, 0.16);
+  vec2 d = q.w > 0.0 ? uv - (q.xy / q.w * 0.5 + 0.5) : vec2(0.0);
+  return d + uWhip;
+}
 
-  // Bristles run along the motion: around the vanishing point when driving forward, in rows when whipping
+// how much of a pixel lies under a stroke that is h to either side of its middle, d away
+float cover(float h, float d) {
+  return clamp(h + 0.5 - d, 0.0, 1.0) - clamp(0.5 - h - d, 0.0, 1.0);
+}
+
+vec4 drawing(vec2 p) {
+  vec2 o = uSoft / uRes;
+  return 0.25 * (textureLod(tInk, p + o * vec2(1.0, 0.4), 0.0) + textureLod(tInk, p + o * vec2(-0.4, 1.0), 0.0) + textureLod(tInk, p - o * vec2(1.0, 0.4), 0.0) + textureLod(tInk, p - o * vec2(-0.4, 1.0), 0.0));
+}
+
+void main() {
+  vec4 info = textureLod(tInfo, vUv, 0.0);
+  if (info.z > 0.0 && info.w >= uHeroId) {
+    oColor = drawing(vUv);
+    return;
+  }
+  float z = info.z <= 0.0 ? 400.0 : info.z;
   vec2 asp = vec2(uRes.x / uRes.y, 1.0);
+
+  // Everything runs along the motion: around the vanishing point when driving forward, in rows when whipping
   vec2 rel = (vUv - uFoe) * asp;
   vec2 mid = (vec2(0.5) - uFoe) * asp;
   float away = length(mid);
@@ -208,32 +252,82 @@ void main() {
   float rad = length(rel);
   // arc length across the streaks: an angle near the vanishing point, plain distance far from it
   float arc = atan(mid.x * rel.y - mid.y * rel.x, dot(mid, rel)) * (away + 0.55);
+  // how much narrower than that a row is this close in, so that a hair can still be a whole pixel wide there
+  float pinch = rad / (away + 0.55);
   float whip = clamp(length(uWhip) * 30.0, 0.0, 1.0);
-  float row = mix(arc * 0.62, vUv.y * 1.3, whip);
-  vec4 br = texture(uBristle, vec2((rad - away) * 0.30 - uTime * 1.7, row * 1.1));
-  float hair = texture(uBristle, vec2(0.5, row * 2.0 + uBoil.x)).r;
+  float row = mix(arc * 1.24, vUv.y * 2.6, whip);
 
-  if (hero) { oColor = texture(tInk, vUv); return; }
-  vec3 acc = vec3(0.0);
-  float w = 0.0;
-  const int N = 11;
-  float reach = 0.45 + 1.15 * hair;
-  for (int i = 0; i < N; i++) {
-    float t = (float(i) / float(N - 1) - 0.35) * reach;
-    vec2 p = vUv - vel * t;
-    vec4 inf = textureLod(tInfo, p, 0.0);
-    // never drag the runner's colours into the street behind her
-    float k = (inf.z > 0.0 && inf.w >= uHeroId) ? 0.0 : 1.0;
-    acc += textureLod(tInk, p, 0.0).rgb * k;
-    w += k;
+  vec4 img = drawing(vUv);
+  vec3 c = img.rgb;
+
+  // A few hairs reach right back to where their edge used to be, and come to a point there
+  float hx = arc * uRes.y / (uPage * 5.5);
+  float hk = floor(hx);
+  vec4 hq = dice(uint(int(hk) + 8192) * 977u + uint(uBoil.x * 1000.0) * 131u);
+  float hd = abs(hx - hk - 0.5 - (hq.z - 0.5) * 0.5) * uPage * 5.5 * pinch;
+  float hw = min(uPage * (0.4 + 1.1 * hq.y), uPage * 5.5 * pinch * 0.25);
+  float reach = hq.x * hq.x * hq.x * 2.4;
+  vec2 hv = (travel(vUv, 2.4) - uWhip) * reach;
+  float hl = length(hv * asp);
+  if (hl > 0.003 && hd < hw + 0.5) {
+    // The places to look are rungs of a ladder that runs out from the vanishing point, the same one for every
+    // pixel of the row: a thin pole then leaves a whole hair or none, never a row of dots
+    float way = dot(hv * asp, rel) < 0.0 ? -1.0 : 1.0;
+    float grow = min(hl / rad, 0.8);
+    float rung = abs(log(1.0 + way * grow)) / 9.0;
+    float at = ceil(way * log(rad) / rung - hq.w) + hq.w;
+    float back = z;
+    for (int i = 0; i < 9; i++) {
+      float t = abs(exp(way * (at + float(i)) * rung) / rad - 1.0) / grow;
+      if (hl * t > 0.2) break;
+      vec2 p = vUv + hv * t;
+      vec4 s = textureLod(tInfo, p, 0.0);
+      if (s.z <= 0.0 || s.w >= uHeroId) continue;
+      // only what stands clear of the things behind it leaves one: not the floor, nor a lamp on the ceiling
+      if (s.z > min(back, z) * 0.8) {
+        back = s.z;
+        continue;
+      }
+      // as long as that thing has really come this far, and is solid enough to leave a mark
+      float came = length((travel(p, s.z) - uWhip) * asp) * reach;
+      float next = abs(exp(way * (at + float(i) + 0.6) * rung) / rad - 1.0) / grow;
+      float same = textureLod(tInfo, vUv + hv * next, 0.0).w;
+      if (came >= hl * t && abs(same - s.w) < 0.5) c = mix(c, drawing(p).rgb, cover(hw * (1.0 - hl * t / came), hd));
+      break;
+    }
   }
-  vec3 c = w > 0.0 ? acc / w : texture(tInk, vUv).rgb;
+  // a whip of the camera drags the wet ink: rows of brush marks, each with its own start
+  if (whip > 0.01) {
+    float hair = texture(uBristle, vec2(0.5, row + uBoil.x)).r;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 7; i++) sum += textureLod(tInk, vUv + uWhip * ((float(i) / 6.0 - 0.5) * (0.5 + 1.6 * hair) + hair * 0.6), 0.0).rgb;
+    c = mix(c, sum / 7.0 * (0.86 + 0.3 * hair), whip);
+  }
 
-  float fast = smoothstep(0.018, 0.085, len) * uStreak;
-  float dash = br.g * br.g * fast * smoothstep(0.16, 0.55, rad + whip);
-  float l = luma(c);
-  c = mix(c, l > 0.30 ? INK : PAPER * 0.8, dash * (l > 0.30 ? 0.66 : 0.26));
-  oColor = vec4(c, texture(tInk, vUv).a);
+  // Speed lines: single tapering strokes, thickest at the edge of the page
+  float fast = smoothstep(0.03, 0.11, length(travel(vUv, 4.0) * asp)) * uStreak;
+  if (fast > 0.01) {
+    float across = mix(arc, vUv.y, whip) * uRes.y / (uPage * 17.0);
+    float k = floor(across);
+    uint id = uint(int(k) + 4096) * 613u;
+    float start = dice(id).x * 9.0 - uTime * 5.0;
+    float along = log(max(rad, 0.02)) * 2.6 + start;
+    float j = floor(along);
+    vec4 q = dice(id + uint(int(j) + 100000) * 7919u);
+    float t = along - j;
+    float press = smoothstep(0.0, 0.5, t) * smoothstep(1.0, 0.82, t);
+    float h = uPage * (0.35 + 0.9 * q.y * q.y) * press * smoothstep(0.15, 0.6, rad) * 1.1;
+    float d = abs(across - k - 0.5 - (q.z - 0.5) * 0.8) * uPage * 17.0 * mix(pinch, 1.0, whip);
+    float mark = cover(h, d) * step(q.x, 0.55 * fast);
+    if (mark > 0.0) {
+      // ink over what is light and white over what is dark, but one or the other from end to end
+      float tone = 0.0;
+      for (int i = 0; i < 4; i++) tone += luma(textureLod(tInk, uFoe + rel / rad * exp((j + 0.35 + 0.15 * float(i) - start) / 2.6) / asp, 0.0).rgb);
+      bool light = tone > 0.8;
+      c = mix(c, light ? INK : PAPER * 0.75, mark * (light ? 0.85 : 0.40));
+    }
+  }
+  oColor = vec4(c, img.a);
 }
 `;
 
@@ -248,6 +342,28 @@ uniform vec3 uLightTint;
 uniform vec4 uGrade;
 uniform vec2 uFocus;
 uniform float uInvert;
+uniform float uSteps;
+uniform float uPage;
+
+vec4 crisp(vec2 uv, vec2 px) {
+  vec4 m = texture(tImg, uv);
+  vec3 a = texture(tImg, uv + vec2(px.x, 0.0)).rgb + texture(tImg, uv - vec2(px.x, 0.0)).rgb + texture(tImg, uv + vec2(0.0, px.y)).rgb + texture(tImg, uv - vec2(0.0, px.y)).rgb;
+  return vec4(clamp(m.rgb + (m.rgb - a * 0.25) * 0.35, 0.0, 1.0), m.a);
+}
+
+// Tapering upright strokes on the page: gap apart and len long in pixels at 1080p; want is how many are there
+float pen(vec2 p, float gap, float len, float want, float weight) {
+  p = vec2(p.x + p.y * 0.07, p.y) / uPage;
+  float k = floor(p.x / gap);
+  uint id = uint(int(k) + 4096) * 977u + uint(uBoil.y * 1000.0) * 57u;
+  float v = p.y / len + dice(id).x * 13.0;
+  vec4 q = dice(id + uint(int(floor(v)) + 64) * 7919u);
+  if (q.x > want) return 0.0;
+  float t = fract(v);
+  float h = weight * uPage * (0.5 + 0.8 * q.w) * smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.45, t);
+  float off = abs(p.x / gap - k - 0.5 - (q.y - 0.5) * 0.6) * gap * uPage;
+  return clamp(h + 0.5 - off, 0.0, 1.0) - clamp(0.5 - h - off, 0.0, 1.0);
+}
 
 vec4 fxaa(vec2 uv, vec2 px) {
   vec4 m = texture(tImg, uv);
@@ -270,7 +386,7 @@ vec4 fxaa(vec2 uv, vec2 px) {
 
 void main() {
   vec2 asp = vec2(uRes.x / uRes.y, 1.0);
-  vec4 img = fxaa(vUv, 1.0 / uRes);
+  vec4 img = uSteps > 0.5 ? fxaa(vUv, 1.0 / uRes) : crisp(vUv, 1.0 / uRes);
   vec3 c = img.rgb;
   float accent = img.a;
 
@@ -287,12 +403,12 @@ void main() {
   float tooth = texture(uNoise, vUv * asp * 1.1).g;
   c *= 0.955 + 0.075 * grain + 0.03 * tooth;
 
-  // Vignette, hatched rather than airbrushed
+  // The corners are darkened a little, and hatched
   vec2 d = (vUv - 0.5) * vec2(1.0, 0.92);
   float r = length(d) * 1.42;
-  float vb = texture(uNoise, vec2(atan(d.y, d.x) * 0.9, r * 0.35)).a;
-  float vig = smoothstep(0.62, 1.12, r + (vb - 0.5) * 0.22);
-  c = mix(c, INK, vig * uGrade.w);
+  float vig = smoothstep(0.62, 1.12, r) * uGrade.w;
+  c *= 1.0 - 0.42 * vig;
+  c = mix(c, INK, 0.75 * pen(vUv * uRes, 4.5, 90.0, vig * 0.85 * smoothstep(0.72, 0.45, luma(c)) - 0.05, 0.55));
 
   // Running late: ink scribbles in from every side
   if (uLate > 0.001) {
@@ -360,27 +476,35 @@ class Pass {
 
 /** Objects on this layer cast shadows. */
 export const CAST_LAYER = 1;
-const SHADOW_SIZE = 2048;
-/** No more than this many pixels, whatever the screen: ink does not get better past here, only slower. */
-const MAX_PIXELS = 3.7e6;
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+/** Fine enough for crisp edges on a big screen; phones get by with less. */
+const SHADOW_SIZE = TOUCH ? 2048 : 4096;
+/** No more than this many pixels on the page, whatever the screen, and in the drawing it is shrunk from. */
+const PAGE_PIXELS = TOUCH ? 2.2e6 : 3.7e6;
+const DRAWING_PIXELS = TOUCH ? 2.8e6 : 5.4e6;
 
 export class Pipeline {
   readonly renderer: THREE.WebGLRenderer;
   private gbuf: THREE.WebGLRenderTarget;
   private inkRT: THREE.WebGLRenderTarget;
-  private smearRT: THREE.WebGLRenderTarget;
+  private speedRT: THREE.WebGLRenderTarget;
   private shadowRT: THREE.WebGLRenderTarget;
   private shadowCam = new THREE.OrthographicCamera(-34, 34, 34, -34, 1, 160);
   private ink: Pass;
-  private smear: Pass;
+  private speed: Pass;
   private final: Pass;
-  private res = new THREE.Vector2(1, 1);
+  /** Size of the page, which is what ends up on screen, and of the larger drawing it is shrunk from. */
+  private page = new THREE.Vector2(1, 1);
+  private sheet = new THREE.Vector2(1, 1);
+  private uPage = u(1);
+  private uSoft = u(0);
+  private uSteps = u(0);
   private uInvProj = u(new THREE.Matrix4());
   private uCamWorld = u(new THREE.Matrix4());
   private uPrevVP = u(new THREE.Matrix4());
   private prevCam = new THREE.PerspectiveCamera();
   shadows = true;
-  /** Render scale relative to device pixels; lowered automatically when the GPU can't keep up. */
+  /** Size of the drawing relative to the best we would do; lowered automatically when the GPU can't keep up. */
   scale = 1;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -391,7 +515,7 @@ export class Pipeline {
     this.gbuf = rt({ count: 2, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.gbuf.textures[1]!.type = THREE.HalfFloatType;
     this.inkRT = rt({});
-    this.smearRT = rt({});
+    this.speedRT = rt({});
     const depth = new THREE.DepthTexture(SHADOW_SIZE, SHADOW_SIZE, THREE.UnsignedIntType);
     depth.compareFunction = THREE.LessEqualCompare;
     depth.minFilter = depth.magFilter = THREE.LinearFilter;
@@ -399,32 +523,44 @@ export class Pipeline {
     U.uShadowMap.value = depth;
     this.shadowCam.layers.set(CAST_LAYER);
 
-    const shared = { uRes: u(this.res), uTime: U.uTime, uBoil: U.uBoil, uNoise: U.uNoise, uBristle: U.uBristle };
+    const shared = { uRes: u(this.page), uTime: U.uTime, uBoil: U.uBoil, uNoise: U.uNoise, uBristle: U.uBristle };
     const cam = { uInvProj: this.uInvProj, uCamWorld: this.uCamWorld };
     this.ink = new Pass(INK_FRAG, {
-      ...shared, ...cam, tColor: u(this.gbuf.textures[0]), tInfo: u(this.gbuf.textures[1]), uLine: FX.uLine, uCloud: FX.uCloud,
-      uSunDir: U.uSunDir, uHorizon: U.uHorizon, uZenith: U.uZenith, uSunGlow: U.uSunGlow, uFog: U.uFog, uHalo: FX.uHalo, uHeroId: u(HERO_ID),
+      ...shared, ...cam, uRes: u(this.sheet), uPen: U.uPen, tColor: u(this.gbuf.textures[0]), tInfo: u(this.gbuf.textures[1]), uLine: FX.uLine, uCloud: FX.uCloud,
+      uSunDir: U.uSunDir, uHorizon: U.uHorizon, uZenith: U.uZenith, uSunGlow: U.uSunGlow, uFog: U.uFog, uHalo: FX.uHalo,
     });
-    this.smear = new Pass(SMEAR_FRAG, {
+    this.speed = new Pass(SPEED_FRAG, {
       ...shared, ...cam, tInk: u(this.inkRT.texture), tInfo: u(this.gbuf.textures[1]), uPrevVP: this.uPrevVP, uHeroId: u(HERO_ID),
-      uStreak: FX.uStreak, uFoe: FX.uFoe, uWhip: FX.uWhip,
+      uStreak: FX.uStreak, uFoe: FX.uFoe, uWhip: FX.uWhip, uPage: this.uPage, uSoft: this.uSoft,
     });
     this.final = new Pass(FINAL_FRAG, {
-      ...shared, tImg: u(this.smearRT.texture), uBurst: FX.uBurst, uFlash: FX.uFlash, uWipe: FX.uWipe, uLate: FX.uLate,
+      ...shared, tImg: u(this.speedRT.texture), uSteps: this.uSteps, uPage: this.uPage, uBurst: FX.uBurst, uFlash: FX.uFlash, uWipe: FX.uWipe, uLate: FX.uLate,
       uShadowTint: FX.uShadowTint, uLightTint: FX.uLightTint, uGrade: FX.uGrade, uFocus: FX.uFocus, uInvert: FX.uInvert,
     });
   }
 
   resize(w: number, h: number, dpr: number) {
-    const r = Math.min(dpr, 2, Math.sqrt(MAX_PIXELS / (w * h))) * this.scale;
+    const best = Math.min(dpr, 2, Math.sqrt(PAGE_PIXELS / (w * h)));
+    // on a slow machine the drawing shrinks first, and once it is about as small as the page they shrink together
+    const small = Math.min(1, this.scale * 1.5);
+    const W = Math.max(2, Math.round(w * best * small));
+    const H = Math.max(2, Math.round(h * best * small));
+    // drawn up to twice the size, then shrunk: a line can be a pixel wide and still have no steps in it
+    const k = (Math.min(2, Math.max(1, Math.sqrt(DRAWING_PIXELS / (w * h)) / best)) * this.scale) / small;
+    const dark = this.scale < 0.6 ? Math.min(2048, SHADOW_SIZE) : SHADOW_SIZE;
+    if (this.shadowRT.width !== dark) this.shadowRT.setSize(dark, dark);
     this.renderer.setPixelRatio(1);
-    const W = Math.max(2, Math.round(w * r));
-    const H = Math.max(2, Math.round(h * r));
     this.renderer.setSize(W, H, false);
-    this.res.set(W, H);
-    this.gbuf.setSize(W, H);
-    this.inkRT.setSize(W, H);
-    this.smearRT.setSize(W, H);
+    this.page.set(W, H);
+    this.sheet.set(Math.max(2, Math.round(W * k)), Math.max(2, Math.round(H * k)));
+    this.gbuf.setSize(this.sheet.x, this.sheet.y);
+    this.inkRT.setSize(this.sheet.x, this.sheet.y);
+    this.speedRT.setSize(W, H);
+    // pens are sized for a 1080p page, and scale with the picture rather than with either side of it
+    this.uPage.value = Math.max(0.72, Math.sqrt(W * H) / 1440);
+    U.uPen.value = this.uPage.value * k;
+    this.uSoft.value = k > 1.15 && k < 1.9 ? 0.2 : 0;
+    this.uSteps.value = k > 1.15 ? 0 : 1;
   }
 
   /** Aim the sun's depth camera at the stretch of world just ahead of the player. */
@@ -442,7 +578,8 @@ export class Pipeline {
     c.lookAt(focus);
     c.updateMatrixWorld();
     // snap to whole texels so shadow edges don't crawl
-    const t = (c.right - c.left) / SHADOW_SIZE;
+    const t = (c.right - c.left) / this.shadowRT.width;
+    U.uShadowTexel.value = t;
     const v = focus.clone().applyMatrix4(c.matrixWorldInverse);
     const dx = v.x - Math.round(v.x / t) * t;
     const dy = v.y - Math.round(v.y / t) * t;
@@ -452,7 +589,7 @@ export class Pipeline {
     U.uShadowMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
   }
 
-  /** `velocity` is how the camera is moving (m/s); it sets the direction and length of the smears. */
+  /** `velocity` is how the camera is moving (m/s); it sets the direction and length of the speed lines. */
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, velocity: THREE.Vector3, sunFocus: THREE.Vector3) {
     const r = this.renderer;
     r.info.reset();
@@ -500,17 +637,17 @@ export class Pipeline {
       const w = Math.max(Math.abs(f.z), 0.02) * (f.z > 0 ? -1 : 1);
       const e = camera.projectionMatrix.elements;
       FX.uFoe.value.set(((f.x * e[0]!) / w) * 0.5 + 0.5, ((f.y * e[5]!) / w) * 0.5 + 0.5);
-      U.uThin.value = (1.15 / e[5]!) / this.res.y;
+      U.uThin.value = (1.25 * U.uPen.value) / e[5]! / this.sheet.y;
     }
     const v = FX.uFoe.value;
     const inside = v.x > 0.25 && v.x < 0.75 && v.y > 0.2 && v.y < 0.8;
     FX.uFocus.value.set(inside ? v.x : 0.5, inside ? v.y : 0.52);
 
     this.ink.render(r, this.inkRT);
-    this.smear.render(r, this.smearRT);
+    this.speed.render(r, this.speedRT);
     this.final.render(r, null);
   }
 }
 
-/** Ids at or above this belong to the runner; the smear pass keeps her crisp. */
+/** Ids at or above this belong to the runner; no speed line ever crosses her. */
 export const HERO_ID = 960;

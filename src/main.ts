@@ -46,8 +46,9 @@ async function start() {
       const dt = (t - last) / 1000;
       last = t;
       game.update(Math.min(0.05, Math.max(0, dt)));
-      game.draw();
+      // before drawing, because a change of size wipes the page
       governor.frame(dt);
+      game.draw();
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

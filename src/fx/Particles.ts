@@ -20,18 +20,27 @@ interface Bit {
   grow: number;
 }
 
-/** Lumpy little ball: reads as a drawn cloud once the ink pass has outlined it. */
+/** A little cloud, the way a comic draws one: a heap of balls with a scalloped edge. */
 function puffGeo() {
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  const p = g.attributes.position!;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const y = p.getY(i);
-    const z = p.getZ(i);
-    const k = 1 + 0.18 * Math.sin(x * 4.1 + y * 2.3) + 0.14 * Math.sin(z * 5.3 - y * 3.1);
-    p.setXYZ(i, x * k, y * k * 0.82, z * k);
+  const LOBES = [[0, 0.05, 0, 0.66], [0.56, -0.08, 0.1, 0.46], [-0.52, -0.02, -0.16, 0.5], [0.12, 0.42, 0.14, 0.44], [-0.1, -0.12, 0.54, 0.45], [0.16, 0.02, -0.56, 0.42]] as const;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const n = new THREE.Vector3();
+  const out = new THREE.Vector3();
+  for (const [x, y, z, r] of LOBES) {
+    const p = new THREE.IcosahedronGeometry(1, 1).attributes.position!;
+    for (let i = 0; i < p.count; i++) {
+      n.fromBufferAttribute(p, i).normalize();
+      out.copy(n).multiplyScalar(r).add({ x, y, z });
+      pos.push(out.x, out.y * 0.82, out.z);
+      // shaded mostly as one ball, so that where two lumps meet hardly draws a line
+      n.addScaledVector(out.normalize(), 1.6).normalize();
+      nor.push(n.x, n.y, n.z);
+    }
   }
-  g.computeVertexNormals();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   return g;
 }
 
@@ -39,7 +48,7 @@ const SHAPES: Record<Shape, () => THREE.BufferGeometry> = {
   puff: puffGeo,
   shard: () => new THREE.TetrahedronGeometry(1, 0).scale(0.35, 1, 0.35) as THREE.BufferGeometry,
   sheet: () => new THREE.PlaneGeometry(0.21, 0.297, 2, 1) as THREE.BufferGeometry,
-  drop: () => new THREE.OctahedronGeometry(1, 0).scale(0.4, 1, 0.4) as THREE.BufferGeometry,
+  drop: () => new THREE.IcosahedronGeometry(1, 1).scale(0.42, 1, 0.42) as THREE.BufferGeometry,
 };
 
 const _m = new THREE.Matrix4();
@@ -105,6 +114,8 @@ const rnd = (a: number, b: number) => a + (b - a) * Math.random();
 export class Particles {
   readonly root = new THREE.Group();
   private pools: Record<string, Pool>;
+  /** In the rain her feet throw up water instead of dust. */
+  wet = false;
   constructor() {
     this.pools = {
       dust: new Pool('puff', 'cream', 90, false),
@@ -123,6 +134,7 @@ export class Particles {
 
   /** Dust kicked up at her feet. `drift` is her speed: the cloud is left behind but not entirely. */
   dust(x: number, y: number, z: number, n: number, power: number, drift = 0, side = 0) {
+    if (this.wet) return this.splash(x, y, z, n + 2, drift, 0.45 + power * 0.4);
     for (let i = 0; i < n; i++)
       this.emit('dust', new THREE.Vector3(x + rnd(-0.22, 0.22), y + 0.05, z + rnd(-0.2, 0.3)), new THREE.Vector3(rnd(-1, 1) * power + side, rnd(0.4, 1.5) * power * 0.7, -drift * rnd(0.35, 0.8) + rnd(-1, 1)), {
         size: rnd(0.025, 0.085) * (0.7 + power * 0.25), life: rnd(0.18, 0.42), drag: 3.6, gravity: -0.6, grow: 1.4, w: new THREE.Vector3(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)),
@@ -143,9 +155,9 @@ export class Particles {
     for (let i = 0; i < n; i++)
       this.emit('sheet', new THREE.Vector3(x + rnd(-0.4, 0.4), y + rnd(0, 0.4), z + rnd(-0.4, 0.4)), new THREE.Vector3(rnd(-1, 1) * power, rnd(0.6, 1.5) * power, -drift * rnd(0.4, 1.1) + rnd(-1, 1) * power), { size: rnd(0.8, 1.25), life: rnd(1.1, 2.4), drag: 1.7, gravity: 3.4, floor: floor + 0.01, w: new THREE.Vector3(rnd(-7, 7), rnd(-5, 5), rnd(-7, 7)) });
   }
-  splash(x: number, y: number, z: number, n: number, drift: number) {
+  splash(x: number, y: number, z: number, n: number, drift: number, power = 1) {
     for (let i = 0; i < n; i++)
-      this.emit('drop', new THREE.Vector3(x + rnd(-0.2, 0.2), y + 0.05, z), new THREE.Vector3(rnd(-2.2, 2.2), rnd(1.5, 4.2), -drift * rnd(0.6, 1.05)), { size: rnd(0.02, 0.055), life: rnd(0.25, 0.5), drag: 0.8, gravity: 13, r: new THREE.Euler(rnd(-0.5, 0.5), 0, rnd(-0.5, 0.5)) });
+      this.emit('drop', new THREE.Vector3(x + rnd(-0.2, 0.2), y + 0.05, z), new THREE.Vector3(rnd(-2.2, 2.2) * power, rnd(1.5, 4.2) * power, -drift * rnd(0.6, 1.05)), { size: rnd(0.012, 0.042), life: rnd(0.25, 0.5), drag: 0.8, gravity: 13, r: new THREE.Euler(rnd(-0.5, 0.5), 0, rnd(-0.5, 0.5)) });
   }
 
   clear() {

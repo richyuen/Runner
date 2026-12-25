@@ -2,7 +2,7 @@
 
 It is 8:59:30 and work starts at nine. An endless commute in ink and orange, for the browser.
 
-![Twelve moments from the game: the title, the stairwell, the front door, the street, a bike, a bus, the station, the train, the office, rain, snow, and arriving late](docs/shots.jpg)
+![Twelve moments from the game: the title, brushing her teeth, the stairwell, the street, a bike, a bus, the station, the train, the office, rain, snow, and arriving late](docs/shots.jpg)
 
 The look and the pace come from the first minute of [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, a cut every other beat, and drums at 184 beats a minute. No footage, drawings or music from it are used: everything here was made for the game.
 
@@ -43,14 +43,14 @@ There is always a way through. The level builder walks a safe route first and th
 npm run build
 ```
 
-That writes about 9 MB of static files to `dist/`. They work from any folder on any web host, GitHub Pages included.
+That writes about 10 MB of static files to `dist/`. They work from any folder on any web host, GitHub Pages included.
 
 ## How it is made
 
 | Where | What |
 |---|---|
 | `src/game` | rules, level builder, camera, zones, cut-scenes |
-| `src/render` | the ink look: flat paint, then outlines and hatching, then smears, then paper and grade |
+| `src/render` | the ink look: flat paint, then fine outlines and hatching drawn larger than the screen and shrunk, then speed lines, then paper and grade |
 | `src/world` | placing scenery, weather, the colour script |
 | `src/actors`, `src/fx` | the runner, her scarf and bike; dust, sparks and paper |
 | `src/audio` | every sound is computed when the page loads; there are no audio files |

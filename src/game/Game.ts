@@ -147,7 +147,8 @@ export class Game {
     this.hero = new Hero(rig);
     this.bike = new Bike(assets);
     this.hero.body.add(this.bike.root);
-    this.stage = new Stage(assets);
+    // Walls, ceilings and desks let the light through. Where it falls indoors is up to a louvre outside, which nobody sees
+    this.stage = new Stage(assets, (p) => !/^(platform|stairs|off_floor|off_wall|off_window|pod_.)$/.test(p));
     // only slim things out there cast shadows, or the buildings would keep the sun out for good
     this.outside = new Stage(assets, (p) => /^(pole|tree|lamp|span)/.test(p), true);
     this.cuts = new Cuts(this);
@@ -379,7 +380,9 @@ export class Game {
     this.frame = z.setup(this, rng, this.level.length);
     this.stage.build();
     this.look(z.look, z.outdoors);
-    this.sky.set(this.weather, id === 'street' || id === 'bike');
+    const open = id === 'street' || id === 'bike';
+    this.sky.set(this.weather, open);
+    this.bits.wet = open && this.weather === 'rain';
     this.first = this.tickHead = 0;
     this.bot.reset();
     this.flings.length = 0;
@@ -753,6 +756,7 @@ export class Game {
       if (p.tripping) h.body.rotation.z += Math.sin(this.walkT * 40) * 0.12;
       this.bike.steer = damp(this.bike.steer, clamp(-p.vx * 0.05, -0.6, 0.6), 20, dt);
       this.bike.update(dt, p.speed, h.phase);
+      if (this.bits.wet && p.grounded && Math.random() < dt * 40) this.bits.splash(p.x, g, -p.s + 0.6, 2, p.speed * 0.75, 0.7);
       if (lay > 0.4 && Math.random() < dt * 60) this.bits.spark(p.x - 0.3, g + 0.08, -p.s + 0.3, 1, p.speed * 0.4, 2);
     } else {
       if (!p.grounded) clip = p.bounced ? 'vault' : this.zone.id === 'train' || this.zone.id === 'bus' ? 'hang' : 'jump';

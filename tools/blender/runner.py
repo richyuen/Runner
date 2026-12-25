@@ -14,14 +14,21 @@ B = MB()
 torso_w = blend([(1.14, 'chest', 'spine'), (0.97, 'spine', 'hips')], 0.07)
 
 # -- sweater -----------------------------------------------------------------
-S = 16
-B.loft([
+S = 20
+TORSO = [
     oval((0, -.004, .765), .172, .124, S, 2.4), oval((0, -.004, .822), .175, .127, S, 2.4),
     oval((0, -.004, .848), .194, .146, S, 2.3), oval((0, -.002, .95), .184, .138, S, 2.3),
     oval((0, 0, 1.08), .170, .126, S, 2.4), oval((0, 0, 1.18), .172, .122, S, 2.4),
-    oval((0, 0, 1.245), .156, .108, S, 2.3), oval((0, .002, 1.298), .112, .086, S, 2.1),
-    oval((0, .004, 1.345), .064, .062, S, 2.0),
-], ['bluedark'] + ['blue'] * 7, weights=torso_w)
+    oval((0, 0, 1.245), .156, .108, S, 2.3), oval((0, .002, 1.298), .102, .078, S, 2.1),
+    oval((0, .004, 1.345), .058, .056, S, 2.0),
+]
+B.loft(TORSO, ['bluedark'] + ['blue'] * 7, weights=torso_w)
+# wool bunches up over the hem and pulls across from under the arms
+for i in range(13):
+    u = i / 13 + rng.uniform(-.02, .02)
+    B.paint(TORSO, [(u, 2.06), (u + rng.uniform(-.012, .012), 2.4 + rng.uniform(.1, .5))], rng.uniform(.004, .008), 'fold', torso_w)
+for u0, u1, v0, v1 in ((.02, .11, 4.7, 3.5), (.48, .39, 4.6, 3.3), (.03, .16, 4.1, 3.0), (.47, .35, 3.9, 2.9), (.97, .90, 4.4, 3.2), (.53, .60, 4.5, 3.4), (.55, .64, 3.6, 2.7), (.95, .86, 3.5, 2.6)):
+    B.paint(TORSO, [(u0, v0), ((u0 + u1) / 2, (v0 + v1) / 2 - .12), (u1, v1)], .008, 'fold', torso_w)
 
 # -- pants -----------------------------------------------------------------------
 B.loft([oval((0, 0, .765), .135, .100, 14, 2.3), oval((0, 0, .85), .140, .102, 14, 2.3)], 'black', weights={'hips': 1})
@@ -44,6 +51,12 @@ for s, sx in (('R', 1), ('L', -1)):
         return {list(fw)[0]: 1 - t, list(tw)[0]: t}
     sole = [(-.036, -.085), (.036, -.085), (.044, -.05), (.043, .02), (.050, .10), (.044, .165), (.022, .197), (-.022, .197), (-.044, .165), (-.050, .10), (-.043, .02), (-.044, -.05)]
     B.prism([(cx + px, py) for px, py in sole], 0, .034, 'paper', weights=shoe_w)
+    # what everybody behind her gets to see: a worn grey tread
+    B.add([(cx + px * .86, py * .95 + .002, -.0015) for px, py in sole], [tuple(range(len(sole) - 1, -1, -1))], 'fog', shoe_w)
+    for k in range(9):
+        y = -.066 + k * .029
+        w = .030 if y < .03 else .037 if y < .13 else .028
+        B.add([(cx - w, y, -.0025), (cx + w, y, -.0025), (cx + w, y + .009, -.0025), (cx - w, y + .009, -.0025)], [(3, 2, 1, 0)], 'slate', shoe_w)
     B.loft([[V(cx + a * w, y, .034 + b * h) for a, b in [(-1, 0), (1, 0), (.95, .55), (.55, 1), (-.55, 1), (-.95, .55)]][::-1] for y, w, h in
             [(-.080, .034, .075), (-.045, .040, .085), (.02, .040, .080), (.075, .044, .058), (.135, .042, .044), (.183, .026, .026)]],
            ['fog', 'pale', 'pale', 'pale', 'fog'], weights=shoe_w)
@@ -56,33 +69,74 @@ for s, sx in (('R', 1), ('L', -1)):
     a2 = a + V(-.010 * sx, 0, -.012)
     pts = [(a2 - d1 * .052, d1, .022), (a2 - d1 * .038, d1, .046), (a2 - d1 * .010, d1, .066), (a2 + d1 * .035, d1, .073), (a + d1 * .12, d1, .071), (b - d1 * .045, d1, .064), (b + d2 * .01, d1 + d2, .063),
            (b + d2 * .07, d2, .067), (b + d2 * .155, d2, .062), (c - d2 * .032, d2, .046), (c - d2 * .028, d2, .037), (c + d2 * .008, d2, .036)]
-    rings = [circle(p, n, r, 12) for p, n, r in pts]
+    rings = [circle(p, n, r, 14) for p, n, r in pts]
     wl = [{'chest': .6, 'uparm_' + s: .4}, {'chest': .4, 'uparm_' + s: .6}, {'chest': .15, 'uparm_' + s: .85}, {'uparm_' + s: 1}, {'uparm_' + s: 1}, {'uparm_' + s: .8, 'loarm_' + s: .2}, {'uparm_' + s: .45, 'loarm_' + s: .55},
           {'uparm_' + s: .1, 'loarm_' + s: .9}] + [{'loarm_' + s: 1}] * 4
     B.loft(rings, ['blue'] * 9 + ['bluedark'] * 2, weights=wl)
+    # folds: round the inside of the elbow, down from the shoulder, and gathered above the cuff
+    for u0, u1, v0, v1, w in ((.12, .42, 5.6, 5.9, .008), (.16, .46, 6.3, 6.1, .007), (.06, .34, 5.0, 5.3, .006), (.62, .88, 5.2, 5.5, .007), (.60, .82, 6.4, 6.1, .006),
+                              (.20, .30, 2.6, 3.9, .008), (.78, .70, 2.7, 4.1, .008), (.05, .0, 3.0, 4.2, .006)):
+        B.paint(rings, [(u0, v0), ((u0 + u1) / 2, (v0 + v1) / 2 + .1), (u1, v1)], w, 'fold', wl)
+    for k in range(7):
+        u = k / 7 + rng.uniform(-.03, .03)
+        B.paint(rings, [(u, 8.8), (u + .02, 8.8 - rng.uniform(.5, 1.0))], .005, 'fold', wl)
+    # a loose fist: she is running, not waving
     hw = {'hand_' + s: 1}
     m = Matrix.Translation(c) @ Matrix.Rotation(math.radians(-4 * sx), 4, 'Y')
-    B.rbox((0, .006, -.045), (.034, .068, .085), 'skin', .012, weights=hw, m=m)
-    for k in range(4):
-        B.box((.002 * sx, -.020 + k * .0175, -.118 - (.010 if k in (1, 2) else 0)), (.022, .0168, .078), 'skin', r=(0, 6 * sx, 0), taper=1.15, weights=hw, m=m)
-    B.box((-.010 * sx, .048, -.055), (.020, .021, .064), 'skin', r=(-34, 0, 0), taper=1.1, weights=hw, m=m)
+    B.loft([oval((-.002 * sx, .006, z), rx, ry, 12, 2.6) for z, rx, ry in ((-.098, .010, .029), (-.090, .0165, .0355), (-.060, .0195, .0385), (-.026, .0195, .0335), (.006, .0175, .0265))], 'skin', weights=hw, m=m)
+    for k, long in enumerate((.82, .95, 1.0, .92)):
+        p, pts = V(.001 * sx, -.0225 + k * .0178, -.088), []
+        for bend, l in ((0, 0), (14, .024), (48, .022), (92, .019), (128, .015)):
+            q = math.radians(bend)
+            p = p + V(-sx * math.sin(q), 0, -math.cos(q)) * l * long
+            pts.append(p)
+        B.tube(pts, [.0098, .0096, .0092, .0084, .0062], 8, 'skin', weights=hw, m=m)
+    B.tube([(-.006 * sx, .030, -.022), (-.012 * sx, .044, -.044), (-.020 * sx, .047, -.066), (-.030 * sx, .040, -.084)], [.0120, .0115, .0102, .0070], 8, 'skin', weights=hw, m=m)
 
 # -- neck and head --------------------------------------------------------------------
 B.cyl((0, -.004, 1.30), (0, .010, 1.42), .038, .036, 10, 'skin', weights={'neck': 1})
 hw = {'head': 1}
-B.loft([oval((0, cy, z), rx, ry, 16, 2.0) for z, rx, ry, cy in [
-    (1.372, .026, .024, .070), (1.384, .048, .048, .054), (1.410, .070, .074, .034), (1.450, .087, .097, .021), (1.500, .095, .107, .015),
-    (1.550, .097, .108, .011), (1.600, .085, .095, .008), (1.632, .050, .055, .006)]], 'skin', weights=hw)
-B.add([(-.0125, .108, 1.451), (.0125, .108, 1.451), (0, .135, 1.457), (0, .114, 1.494)], [(0, 1, 2), (0, 2, 3), (1, 3, 2), (0, 3, 1)], 'skin', hw)
+HEAD = [(1.372, .026, .024, .070), (1.384, .048, .048, .054), (1.410, .070, .074, .034), (1.450, .087, .097, .021), (1.500, .095, .107, .015),
+        (1.550, .097, .108, .011), (1.600, .085, .095, .008), (1.632, .050, .055, .006)]
+SKULL = [oval((0, cy, z), rx, ry, 28, 2.0) for z, rx, ry, cy in HEAD]
+B.loft(SKULL, 'skin', weights=hw)
+# (her nose comes further down, once there is a way to find one's way about the skull)
+
+
+def face(x, z):
+    """Where a point of the face, as seen from the front, lies on the skull."""
+    i = next(i for i in range(len(HEAD) - 1) if HEAD[i + 1][0] >= z)
+    t = (z - HEAD[i][0]) / (HEAD[i + 1][0] - HEAD[i][0])
+    return math.acos(x / (HEAD[i][1] + (HEAD[i + 1][1] - HEAD[i][1]) * t)) / TAU, i + t
+
+
+# The nose grows out of the skull without a seam, so that only the step under its tip draws a line
+NX, NZ = 10, 14
+nose = []
+for j in range(NZ + 1):
+    t = j / NZ
+    for i in range(NX + 1):
+        s = i / NX * 2 - 1
+        x, z = s * .0115 * (1 - .45 * t), 1.4475 + .035 * t
+        p, n = on(SKULL, *face(x, z))
+        nose.append(p + n * (.0004 + .0118 * smoothstep(0, .2, t) * (1 - t) ** 1.4 * (1 - s * s) ** 1.3))
+B.add(nose, [(a, a + NX + 1, a + NX + 2, a + 1) for j in range(NZ) for a in range(j * (NX + 1), j * (NX + 1) + NX)], 'skin', hw)
+
+# The face is drawn on, not built: every line of it is flat paint. She has been late since she was six.
 for sx in (1, -1):
-    B.ellipsoid((.040 * sx, .1025, 1.487), (.0205, .0105, .0190), 'paper', 12, 7, weights=hw)
-    B.ellipsoid((.0375 * sx, .1080, 1.487), (.0112, .0082, .0140), 'ink', 10, 6, weights=hw)
-    B.ellipsoid((.0415 * sx, .1155, 1.4925), (.0032, .0022, .0036), 'paper', 6, 4, weights=hw)
-    B.box((.0415 * sx, .1080, 1.5070), (.046, .013, .0058), 'ink', r=(0, 7 * sx, -16 * sx), weights=hw)
-    B.box((.041 * sx, .1080, 1.5270), (.040, .010, .0072), 'hair', r=(0, 13 * sx, -14 * sx), weights=hw)
-    B.ellipsoid((.0575 * sx, .0855, 1.449), (.021, .0085, .0105), 'blush', 9, 5, rm=rot(0, 0, -32 * sx).to_3x3(), weights=hw)
-B.box((0, .1115, 1.4215), (.026, .008, .0042), 'ink', weights=hw)
-B.ellipsoid((0, .1305, 1.4585), (.0075, .006, .006), 'blush', 6, 5, weights=hw)
+    E = lambda pts: [face(sx * (.0405 + a), 1.4845 + b) for a, b in pts]
+    lid = [(-.0205, -.003), (-.0150, .0070), (-.0060, .0135), (.0050, .0150), (.0150, .0105), (.0215, .0020)]
+    B.patch(SKULL, E(lid + [(.0150, -.0085), (.0040, -.0130), (-.0080, -.0115), (-.0160, -.0075)]), 'paper', hw, .0012)
+    B.patch(SKULL, E([(-.0015 + math.cos(TAU * i / 14) * .0098, .0010 + math.sin(TAU * i / 14) * .0108) for i in range(14)]), 'ink', hw, .0022)
+    B.patch(SKULL, E([(.0024 + math.cos(TAU * i / 8) * .0030, .0050 + math.sin(TAU * i / 8) * .0034) for i in range(8)]), 'paper', hw, .0032)
+    B.patch(SKULL, E(lid + [(.0285, .0075), (.0225, .0095), (.0155, .0160), (.0050, .0200), (-.0070, .0180), (-.0160, .0105)]), 'ink', hw, .0030)
+    B.paint(SKULL, E([(.0200, -.0010), (.0120, -.0112), (.0030, -.0138)]), .0016, 'ink', hw, .0030)
+    B.paint(SKULL, E([(-.0190, .0390), (-.0050, .0392), (.0100, .0340), (.0235, .0245)]), .0078, 'hair', hw, .0026)          # brow, permanently worried
+    B.patch(SKULL, E([(.0165 + math.cos(TAU * i / 12) * .0185 + math.sin(TAU * i / 12) * .003, -.0400 + math.sin(TAU * i / 12) * .0085) for i in range(12)]), 'blush', hw, .0012)
+    for a, b in ((-.012, -.029), (-.004, -.033), (.004, -.027), (.012, -.031)):
+        B.patch(SKULL, E([(a + math.cos(TAU * i / 6) * .0017, b + math.sin(TAU * i / 6) * .0017) for i in range(6)]), 'blush', hw, .0020)
+B.paint(SKULL, [face(x, z) for x, z in ((.0165, 1.4180), (.0060, 1.4215), (-.0060, 1.4212), (-.0150, 1.4185))], .0046, 'ink', hw, .0016)
+B.paint(SKULL, [face(x, z) for x, z in ((.0050, 1.4105), (-.0045, 1.4105))], .0020, 'blush', hw, .0016)
 
 # -- hair: a bob built from flicked-out locks, so the silhouette stays spiky at speed --------
 B.loft([oval((0, cy, z), rx, ry, 16, 2.0) for z, rx, ry, cy in [
@@ -111,43 +165,60 @@ for i in range(N):
     phi = math.radians(52 + (308 - 52) * i / (N - 1))
     bone = 'hair_R' if phi < math.radians(128) else ('hair_L' if phi > math.radians(232) else 'hair_B')
     lock(phi, 1.565, 1.365 + rng.uniform(-.018, .022), .100, .125 + rng.uniform(-.006, .016), .052, .030, bone, rng.uniform(.012, .045))
-for i in range(6):
-    phi = math.radians(-46 + 92 * i / 5 + rng.uniform(-4, 4))
-    lock(phi, 1.585, 1.516 + rng.uniform(-.008, .012) - (.022 if i in (0, 5) else 0), .108, .122, .040, .016, 'head', .004)
+for pts, w in (([(-.004, 1.565), (-.013, 1.543), (-.027, 1.526)], .0075), ([(-.018, 1.565), (-.030, 1.539), (-.047, 1.517)], .0100), ([(-.036, 1.565), (-.050, 1.530), (-.064, 1.498)], .0110),
+               ([(-.056, 1.565), (-.070, 1.520), (-.079, 1.455)], .0120), ([(.008, 1.565), (.014, 1.545), (.026, 1.530)], .0070), ([(.022, 1.565), (.033, 1.538), (.049, 1.515)], .0100),
+               ([(.042, 1.565), (.056, 1.528), (.068, 1.492)], .0110), ([(.060, 1.565), (.072, 1.518), (.080, 1.450)], .0120)):
+    B.paint(SKULL, [face(x, z) for x, z in pts], w, 'hair', {'head': 1}, .0042, n=9)
 
 # -- beanie with a bobble --------------------------------------------------------------
-TILT = -.16
-B.loft([oval((0, cy, z), rx, ry, 20, 2.0, TILT * -1) for z, rx, ry, cy in [
-    (1.540, .113, .122, -.010), (1.546, .121, .130, -.010), (1.590, .121, .130, -.011), (1.598, .113, .122, -.012)]],
-    ['orangedark', 'orangedark', 'orangedark'], weights={'head': 1})
-B.loft([oval((0, cy, z), rx, ry, 20, 2.0, .16) for z, rx, ry, cy in [
-    (1.590, .112, .121, -.012), (1.630, .114, .122, -.015), (1.672, .101, .108, -.021), (1.708, .074, .078, -.029), (1.728, .036, .037, -.035)]],
-    'orange', weights=lambda p: {'head': 1 - smoothstep(1.64, 1.73, p.z) * .8, 'hat': smoothstep(1.64, 1.73, p.z) * .8})
+CUFF = [oval((0, cy, z), rx, ry, 28, 2.0, .16) for z, rx, ry, cy in [
+    (1.538, .112, .121, -.010), (1.544, .121, .130, -.010), (1.566, .1225, .1315, -.010), (1.590, .121, .130, -.011), (1.598, .112, .121, -.012)]]
+B.loft(CUFF, 'orange', weights={'head': 1})
+CROWN = [oval((0, cy, z), rx, ry, 28, 2.0, .16) for z, rx, ry, cy in [
+    (1.590, .112, .121, -.012), (1.612, .115, .1235, -.013), (1.640, .1125, .1205, -.016), (1.672, .101, .108, -.021), (1.700, .080, .085, -.027), (1.720, .053, .056, -.032), (1.730, .030, .031, -.035)]]
+hat_w = lambda p: {'head': 1 - smoothstep(1.64, 1.73, p.z) * .8, 'hat': smoothstep(1.64, 1.73, p.z) * .8}
+B.loft(CROWN, 'orange', weights=hat_w)
+# knitted: ribs round the cuff, and lines that run together at the bobble
+for i in range(44):
+    u = i / 44
+    B.paint(CUFF, [(u, .75), (u + .002, 3.3)], .0034, 'knit', {'head': 1}, .0010, n=4)
+for i in range(30):
+    u = i / 30 + .5 / 44
+    B.paint(CROWN, [(u, .25 + .15 * (i % 3)), (u + .004, 5.9 - 1.3 * (i % 2))], .0030, 'knit', hat_w, .0010, n=8)
 pom = MB().ellipsoid((0, 0, 0), .047, 'orange', 12, 8)
 for p in pom.v:
     p *= 1 + rng.uniform(-.13, .16)
 B.merge(pom, Matrix.Translation((0, -.042, 1.764)), weights={'hat': 1})
 
 # -- scarf collar (the trailing tails are simulated in the game) ----------------------------
-rings = []
-for i in range(14):
-    a = TAU * i / 14
-    c = V(math.sin(a) * .082, math.cos(a) * .078 + .004, 1.345 + math.cos(a) * -.004 + .008 * math.sin(3 * a))
-    n = V(math.cos(a), -math.sin(a), 0)
-    out = V(math.sin(a), math.cos(a), 0)
-    rings.append([c + out * math.cos(q) * .032 + V(0, 0, 1) * math.sin(q) * .040 for q in (0, TAU / 6, TAU / 3, TAU / 2, TAU * 2 / 3, TAU * 5 / 6)][::-1])
-rings.append([p.copy() for p in rings[0]])
-B.loft(rings, 'orange', (False, False), weights={'neck': .5, 'chest': .5})
+for wide, high, thick, tilt, turn in ((.094, 1.326, .033, .010, 0), (.077, 1.361, .029, -.012, 1.9)):
+    rings = []
+    for i in range(20):
+        a = TAU * i / 20
+        c = V(math.sin(a) * wide, math.cos(a) * wide * .95 + .004, high + math.cos(a + turn) * tilt + .004 * math.sin(3 * a + turn))
+        out = V(math.sin(a), math.cos(a), 0)
+        k = thick * (1 + .12 * math.sin(5 * a + turn))
+        rings.append([c + out * math.cos(TAU * q / 10) * k * .92 + V(0, 0, 1) * math.sin(TAU * q / 10) * k for q in range(10)])
+    rings.append([p.copy() for p in rings[0]])
+    B.loft(rings, 'orange', (False, False), weights={'neck': .5, 'chest': .5})
+    for i in range(9):
+        v = .3 + i * 2.1 + min(turn, .8)
+        B.paint(rings, [(.84, v), (1.0, v + .5), (1.22, v + 1.1)], .005, 'knit', {'neck': .5, 'chest': .5})
 B.rbox((0, -.088, 1.338), (.062, .046, .064), 'orange', .014, weights={'chest': 1})
 
 # -- backpack ------------------------------------------------------------------------------
 pw = {'pack': 1}
-B.loft([oval((0, y, z), rx, ry, 16, 3.4) for z, rx, ry, y in [
-    (.905, .098, .056, -.205), (.925, .132, .078, -.208), (1.02, .144, .088, -.212), (1.14, .142, .086, -.210), (1.24, .130, .076, -.203), (1.292, .102, .056, -.195), (1.306, .066, .034, -.190)]],
-    'black', weights=pw)
-B.loft([oval((0, y, z), rx, ry, 12, 3.4) for z, rx, ry, y in [
-    (.928, .078, .030, -.292), (.945, .104, .042, -.292), (1.035, .108, .044, -.294), (1.085, .098, .036, -.290), (1.096, .074, .020, -.284)]],
-    'char', weights=pw)
+PACK = [oval((0, y, z), rx, ry, 24, 3.4) for z, rx, ry, y in [
+    (.905, .098, .056, -.205), (.925, .132, .078, -.208), (1.02, .144, .088, -.212), (1.14, .142, .086, -.210), (1.24, .130, .076, -.203), (1.292, .102, .056, -.195), (1.306, .066, .034, -.190)]]
+B.loft(PACK, 'black', weights=pw)
+POCKET = [oval((0, y, z), rx, ry, 20, 3.4) for z, rx, ry, y in [
+    (.928, .078, .030, -.292), (.945, .104, .042, -.292), (1.035, .108, .044, -.294), (1.085, .098, .036, -.290), (1.096, .074, .020, -.284)]]
+B.loft(POCKET, 'char', weights=pw)
+# black cloth catches the light in a few thin scratches
+for u, v0, v1, w in ((.60, 2.2, 4.4, .0035), (.615, 3.0, 4.7, .0025), (.90, 2.0, 4.2, .0035), (.885, 3.2, 4.6, .0022), (.57, 1.4, 2.8, .0025), (.93, 1.2, 2.6, .0025), (.70, 4.0, 5.1, .0025), (.80, 4.1, 5.2, .0025)):
+    B.paint(PACK, [(u, v0), (u + .012, (v0 + v1) / 2), (u + .004, v1)], w, 'steel', pw)
+for u, v0, v1 in ((.60, .9, 2.4), (.90, 1.0, 2.5), (.72, 1.1, 1.9)):
+    B.paint(POCKET, [(u, v0), (u + .01, v1)], .0025, 'steel', pw)
 B.box((0, -.300, 1.150), (.205, .010, .018), 'cream', weights=pw)
 B.box((0, -.340, 1.066), (.150, .006, .006), 'fog', weights=pw)
 B.tube([(-.03, -.185, 1.300), (-.026, -.188, 1.338), (.026, -.188, 1.338), (.03, -.185, 1.300)], .008, 6, 'ink', weights=pw)

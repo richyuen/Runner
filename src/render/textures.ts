@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Rng, TAU } from '../core/math';
+import { Rng } from '../core/math';
 
 /** All textures are drawn at start-up; the game ships no image files. */
 
@@ -70,68 +70,6 @@ export function makeNoise() {
     d[i * 4 + 3] = a[i]! * 255;
   }
   return dataTexture(d, S, S);
-}
-
-/**
- * Pen strokes in four densities. R, G and B are increasingly dense vertical hatching (each includes the
- * lighter ones, so tones nest like a real tonal art map); A is a crossing layer.
- */
-export function makeHatch() {
-  const S = 512;
-  const rng = new Rng(23);
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const g = cv.getContext('2d', { willReadFrequently: true })!;
-  g.lineCap = 'round';
-  const out = new Uint8Array(S * S * 4);
-  const grab = (ch: number) => {
-    const px = g.getImageData(0, 0, S, S).data;
-    for (let i = 0; i < S * S; i++) out[i * 4 + ch] = 255 - px[i * 4]!;
-  };
-  const stroke = (x: number, y: number, len: number, ang: number, w: number, alpha: number) => {
-    const dx = Math.sin(ang);
-    const dy = Math.cos(ang);
-    const bow = rng.range(-5, 5);
-    const n = 5;
-    for (const ox of [-S, 0, S])
-      for (const oy of [-S, 0, S]) {
-        const cx = x + ox;
-        const cy = y + oy;
-        if (cx < -90 || cx > S + 90 || cy < -260 || cy > S + 260) continue;
-        let px = cx - dx * len * 0.5;
-        let py = cy - dy * len * 0.5;
-        for (let k = 1; k <= n; k++) {
-          const t = k / n;
-          const b = Math.sin(t * Math.PI) * bow;
-          const nx = cx + dx * len * (t - 0.5) + dy * b;
-          const ny = cy + dy * len * (t - 0.5) - dx * b;
-          g.strokeStyle = `rgba(0,0,0,${alpha * (0.45 + 0.55 * Math.sin(t * Math.PI))})`;
-          g.lineWidth = w * (0.45 + 0.75 * Math.sin(Math.min(1, t * 1.15) * Math.PI));
-          g.beginPath();
-          g.moveTo(px, py);
-          g.lineTo(nx, ny);
-          g.stroke();
-          px = nx;
-          py = ny;
-        }
-      }
-  };
-  g.fillStyle = '#fff';
-  g.fillRect(0, 0, S, S);
-  const layer = (n: number, lmin: number, lmax: number, wmin: number, wmax: number, a: number, tilt: number, base = 0) => {
-    for (let i = 0; i < n; i++) stroke(rng.range(0, S), rng.range(0, S), rng.range(lmin, lmax), base + rng.range(-tilt, tilt), rng.range(wmin, wmax), a * rng.range(0.6, 1));
-  };
-  layer(150, 50, 190, 0.9, 2.2, 0.8, 0.07);
-  grab(0);
-  layer(300, 50, 210, 1.0, 2.6, 0.85, 0.09);
-  grab(1);
-  layer(620, 60, 230, 1.2, 3.2, 0.9, 0.1);
-  grab(2);
-  g.fillStyle = '#fff';
-  g.fillRect(0, 0, S, S);
-  layer(330, 50, 200, 1.0, 2.6, 0.85, 0.12, TAU / 4 + 0.35);
-  grab(3);
-  return dataTexture(out, S, S);
 }
 
 /**

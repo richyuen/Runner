@@ -127,6 +127,20 @@ def windows():
 windows()
 
 
+def shade():
+    """Never seen: it stands in the windows, blinds and all, and cuts the low sun into clean panes on the carpet."""
+    B = MB()
+    B.bbox((-11.4, -6, -.5), (-11.2, 6, .80), 'ink')
+    B.bbox((-11.4, -6, 1.66), (-11.2, 6, 1.76), 'ink')
+    B.bbox((-11.4, -6, 2.60), (-11.2, 6, 9), 'ink')
+    for y0, y1 in ((-6.0, -5.35), (-3.62, -3.38), (-1.70, -1.05), (.62, .86), (2.55, 3.20), (4.84, 5.08)):
+        B.bbox((-11.4, y0, .80), (-11.2, y1, 2.60), 'ink')
+    return reg(B, 'off_shade', None)
+
+
+shade()
+
+
 def backwall():
     L = 12.0
     h = L / 2

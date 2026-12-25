@@ -320,7 +320,7 @@ def tree(name, seed, h=7.5):
             d = (d + V(rng.uniform(-.22, .22), rng.uniform(-.22, .22), rng.uniform(-.02, .16))).normalized()
             pts.append(pts[-1] + d * length / n)
             rad.append(r * (1 - .42 * (i + 1) / n))
-        B.tube(pts, rad, 6 if depth == 0 else (4 if depth == 1 else 3), 'rust' if depth < 1 else 'char')
+        B.tube(pts, rad, 10 if depth == 0 else (5 if depth == 1 else 3), 'rust' if depth < 1 else 'char')
         if depth >= 3:
             return
         for _ in range({0: 5, 1: 4, 2: 3}[depth]):
@@ -330,10 +330,11 @@ def tree(name, seed, h=7.5):
             a = rng.uniform(0, TAU)
             nd = (d * .75 + V(math.cos(a), math.sin(a), rng.uniform(.0, .5)) * .75).normalized()
             grow(q, nd, length * rng.uniform(.5, .72), rad[k] * .6, depth + 1)
-    B.cyl((0, 0, -.05), (0, 0, 1.2), .19, .165, 7, 'pale')      # limewashed trunk
+    B.cyl((0, 0, -.05), (0, 0, 1.2), .19, .165, 10, 'pale', caps=(False, False))      # limewashed trunk
     grow(V(0, 0, 1.18), V(0, 0, 1), h * .42, .165, 0)
-    B.bbox((-.55, -.55, .0), (.55, .55, .03), 'rust')
-    return reg(B, name, 60)
+    B.quad((-.55, -.55, .03), (.55, -.55, .03), (.55, .55, .03), (-.55, .55, .03), 'rust')
+    # round all over, so that its twigs stay whole when the game thickens them
+    return reg(B, name, 180)
 
 
 tree('tree_a', 2)
@@ -349,7 +350,7 @@ def pole():
             B.cyl((x, 0, z + .12), (x, 0, z + .32), .05, .035, 6, 'pale')
     B.cyl((.34, 0, 5.7), (.34, 0, 6.7), .30, .30, 10, 'steel')
     B.bbox((-.13, -.2, 1.5), (.13, -.12, 2.1), 'cream')
-    B.tube([(.1, .1, 5.8), (.35, .15, 4.6), (.12, .1, 3.2), (.13, .08, .2)], .025, 4, 'ink')
+    B.tube([(.08, .07, 5.8), (.35, .15, 4.6), (.09, .06, 3.2), (.10, .04, .2)], .025, 6, 'ink')
     return reg(B, 'pole')
 
 
@@ -361,7 +362,8 @@ def wires(L=28.0):
     B = MB()
     for x, z, s in ((-1, 8.8, .75), (-.5, 8.8, .9), (.5, 8.8, .8), (1, 8.8, .95), (-1, 8.0, 1.1), (.9, 8.0, 1.2), (.1, 6.2, 1.5)):
         B.tube([(x, -L / 2 + L * i / 10, z - s * 4 * (i / 10) * (1 - i / 10)) for i in range(11)], .017, 3, 'ink')
-    return reg(B, 'wires', None)
+    # rounded, because the game thickens them along their normals and a hard edge would split open
+    return reg(B, 'wires', 180)
 
 
 wires()
@@ -372,7 +374,7 @@ def span():
     B = MB()
     for y, z, s in ((0, 7.4, .9), (.5, 7.0, 1.1), (-.6, 7.8, .7)):
         B.tube([(-7.2 + 14.4 * i / 12, y, z - s * 4 * (i / 12) * (1 - i / 12)) for i in range(13)], .018, 3, 'ink')
-    return reg(B, 'span', None)
+    return reg(B, 'span', 180)
 
 
 span()
@@ -515,9 +517,9 @@ bike_heap()
 # Vehicles (front faces +Y: driving away from the camera; the game turns oncoming ones round)
 # ---------------------------------------------------------------------------
 def vwheel(B, x, y, r, w=.24):
-    B.cyl((x - w / 2, y, r), (x + w / 2, y, r), r, r, 16, 'ink')
+    B.cyl((x - w / 2, y, r), (x + w / 2, y, r), r, r, 26, 'ink')
     s = 1 if x > 0 else -1
-    B.cyl((x + s * w / 2, y, r), (x + s * (w / 2 + .02), y, r), r * .62, r * .55, 12, 'fog')
+    B.cyl((x + s * w / 2, y, r), (x + s * (w / 2 + .02), y, r), r * .62, r * .55, 20, 'fog')
     B.cyl((x + s * (w / 2 + .02), y, r), (x + s * (w / 2 + .05), y, r), r * .2, r * .18, 8, 'steel')
 
 
@@ -572,7 +574,7 @@ def bus():
     B.rbox((0, 2.6, 3.10), (1.5, 1.5, .18), 'fog', .05)
     for y in (-3.55 + .0, 3.45):
         for x in (-1.1, 1.1):
-            B.cyl((x * 1.0 - .18, y, .50), (x * 1.0 + .18, y, .50), .60, .60, 16, 'ink')
+            B.cyl((x * 1.0 - .18, y, .50), (x * 1.0 + .18, y, .50), .60, .60, 28, 'ink')
             vwheel(B, x * 1.02, y, .48, .3)
     return reg(B, 'bus', 32)
 
@@ -597,7 +599,7 @@ def sedan(name='taxi', col='fog', col2='busblue', sign=True):
         B.add([(s * (W - .02), -1.35, .98), (s * (W - .02), .78, .97), (s * (W - .135), .32, 1.385), (s * (W - .135), -.98, 1.37)], [(0, 1, 2, 3) if s > 0 else (3, 2, 1, 0)], 'glass')
         B.box((s * (W - .07), -.22, 1.17), (.05, .07, .42), 'char', r=(0, -s * 16, 0))
         for y in (-1.42, 1.42):
-            B.cyl((s * W - .16, y, .33), (s * W + .045, y, .33), .37, .37, 14, 'ink')
+            B.cyl((s * W - .16, y, .33), (s * W + .045, y, .33), .37, .37, 24, 'ink')
             vwheel(B, s * (W - .06), y, .31, .2)
         B.rbox((s * .62, -2.24, .74), (.40, .08, .15), 'red', .03)
         B.rbox((s * .60, 2.22, .68), (.42, .10, .14), 'lamp', .03)
@@ -626,7 +628,7 @@ def van():
             B.add([(s * (W - .015), y0, 1.08), (s * (W - .015), y1, 1.08), (s * (W - .075), y1, 1.66), (s * (W - .075), y0, 1.66)], [(0, 1, 2, 3) if s > 0 else (3, 2, 1, 0)], 'glass')
         B.bbox((s * W - .03, -1.95, .58), (s * W + .035, 1.8, .64), 'steel')
         for y in (-1.28, 1.25):
-            B.cyl((s * W - .16, y, .33), (s * W + .04, y, .33), .36, .36, 14, 'ink')
+            B.cyl((s * W - .16, y, .33), (s * W + .04, y, .33), .36, .36, 24, 'ink')
             vwheel(B, s * (W - .05), y, .30, .18)
         B.rbox((s * .66, -2.0, .92), (.14, .08, .34), 'red', .03)
         B.rbox((s * .58, 2.0, .72), (.34, .08, .18), 'lamp', .04)

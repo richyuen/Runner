@@ -231,12 +231,17 @@
 #ui .verdict .glyph {
   grid-row: span 2;
   writing-mode: vertical-rl;
+  white-space: nowrap;
   font: 400 min(33vh, 21vw) / 1 Huangyou, sans-serif;
   color: var(--orange);
   filter: url(#rough);
 }
 #ui .verdict .word { font-size: 5.4em; line-height: 1; -webkit-text-stroke-width: 0.12em; }
-#ui .verdict .note { font-size: 1.8em; max-width: 13em; align-self: start; }
+#ui .verdict .note { font-size: 1.8em; max-width: 13em; align-self: start; white-space: pre-line; }
+/* the wall behind the time clock is pale: ink reads better on it, and a paper edge keeps it clear of anything dark */
+#ui .result.fine .word, #ui .result.fine .note { color: var(--ink); -webkit-text-stroke-color: var(--paper); }
+/* above her sleeve */
+#ui .result.fine .verdict { grid-template-rows: 1fr 1.9fr; }
 @keyframes slammed { from { transform: scale(1.8) rotate(-6deg); } }
 
 #ui .card {
@@ -311,6 +316,7 @@
   #ui .switches { left: 0; right: 0; justify-content: center; }
   #ui .result { grid-template: auto auto 1fr / 1fr; justify-items: center; align-items: start; padding: 8em 1em max(env(safe-area-inset-bottom), 2em); gap: 1.4em; }
   #ui .verdict { justify-self: center; grid-template-columns: auto; justify-items: center; text-align: center; gap: 0.3em; }
+  #ui .result.fine .verdict { grid-template-rows: none; }
   #ui .verdict .glyph { grid-row: auto; writing-mode: horizontal-tb; font-size: min(38vw, 20vh); }
   #ui .verdict .word { font-size: 3.4em; }
   #ui .result .press { align-self: end; }

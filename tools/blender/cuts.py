@@ -17,8 +17,8 @@ def reg(mb, name, smooth=38):
 def alarm():
     B = MB()
     B.cyl((0, -.045, .12), (0, .045, .12), .098, .098, 24, 'pale')
-    B.cyl((0, -.052, .12), (0, -.044, .12), .104, .104, 24, 'char')
-    B.cyl((0, -.0535, .12), (0, -.050, .12), .090, .090, 24, 'paper')
+    B.cyl((0, -.052, .12), (0, -.044, .12), .104, .104, 48, 'char')
+    B.cyl((0, -.0535, .12), (0, -.050, .12), .090, .090, 48, 'paper')
     for i in range(12):
         a = TAU * i / 12
         l = .016 if i % 3 == 0 else .009
@@ -32,7 +32,7 @@ def alarm():
     B = MB()
     for s in (1, -1):
         m = Matrix.Translation((s * .046, 0, .228)) @ rot(0, s * 32, 0)
-        B.loft([circle((0, 0, z), (0, 0, 1), r, 14) for z, r in ((0, .046), (.006, .047), (.022, .040), (.034, .024), (.040, .006))], 'fog', m=m)
+        B.loft([circle((0, 0, z), (0, 0, 1), r, 28) for z, r in ((0, .046), (.006, .047), (.015, .0445), (.024, .038), (.031, .029), (.037, .016), (.040, .004))], 'fog', m=m)
         B.ellipsoid((0, 0, .044), .007, 'char', 7, 5, weights=None, rm=None) if False else None
     reg(B, 'alarm_bells')
     B = MB()
@@ -47,7 +47,7 @@ def alarm():
     reg(B, 'hand_min')
     B = MB()
     B.box((0, 0, .028), (.0025, .002, .086), 'orange')
-    B.cyl((0, -.002, 0), (0, .002, 0), .006, .006, 8, 'orange')
+    B.cyl((0, -.002, 0), (0, .002, 0), .006, .006, 18, 'orange')
     reg(B, 'hand_sec')
 
 
@@ -60,7 +60,7 @@ def nightstand():
     B.bbox((-.42, -.22, -.6), (.42, .22, -.06), 'rust')
     B.bbox((-.36, -.235, -.30), (.36, -.22, -.10), 'wood')
     B.ellipsoid((0, -.245, -.20), .018, 'char', 7, 5)
-    B.cyl((-.30, .05, 0), (-.30, .05, .13), .036, .040, 10, 'glasslit')
+    B.cyl((-.30, .05, 0), (-.30, .05, .13), .036, .040, 26, 'glasslit')
     B.box((.30, .03, .012), (.22, .16, .024), 'busblue', r=(0, 0, 18))
     B.box((.30, .02, .032), (.20, .15, .018), 'cream', r=(0, 0, 8))
     B.bbox((-3, .30, -1.2), (3, .36, 2.4), 'slate')
@@ -206,16 +206,19 @@ coffee()
 
 # -- her arm, for close-ups: the sleeve is one metre long so the game can stretch it ------------------------
 def arm():
-    ring = lambda y, rx, rz, n=12: [V(math.cos(TAU * i / n) * rx, y, math.sin(TAU * i / n) * rz) for i in range(n)]
+    ring = lambda y, rx, rz, n=12, z=0: [V(math.cos(TAU * i / n) * rx, y, z + math.sin(TAU * i / n) * rz) for i in range(n)][::-1]
     B = MB()
-    rings = [(0, .072), (.10, .070), (.35, .062), (.62, .056), (.86, .052), (.93, .057), (1.0, .054)]
-    B.loft([ring(y, r, r * .94) for y, r in rings], ['blue', 'blue', 'blue', 'blue', 'bluedark', 'bluedark'])
+    sleeve = [ring(y, r, r * .94, 20) for y, r in ((0, .072), (.10, .070), (.35, .062), (.62, .056), (.86, .052), (.93, .057), (1.0, .054))]
+    B.loft(sleeve, ['blue', 'blue', 'blue', 'blue', 'bluedark', 'bluedark'])
+    for i in range(16):
+        u, v = i * .618, .3 + 3.4 * (i / 15)
+        B.paint(sleeve, [(u, v), (u + .05, v + .22), (u + .13, v + .34)], .009, 'fold')
     reg(B, 'sleeve', 60)
     B = MB()
-    B.loft([ring(y, rx, rz, 10) for y, rx, rz in ((-.03, .026, .022), (.0, .029, .023), (.05, .044, .021), (.10, .046, .020), (.125, .040, .016))], 'skin')
-    for i, (x, l) in enumerate(((-.033, .062), (-.011, .075), (.011, .072), (.033, .055))):
-        B.tube([(x, .11, .002), (x * 1.12, .11 + l * .55, .000), (x * 1.15, .11 + l, -.012)], [.0125, .0115, .008], 6, 'skin')
-    B.tube([(-.034, .035, -.004), (-.066, .070, -.010), (-.070, .108, -.018)], [.0145, .0125, .009], 6, 'skin')
+    B.loft([ring(y, rx, rz, 18, z) for y, rx, rz, z in ((-.05, .026, .022, 0), (.0, .029, .022, 0), (.03, .037, .0220, 0), (.07, .0450, .0205, .001), (.102, .0460, .0180, .002), (.120, .0425, .0135, .002), (.128, .034, .008, .002))], 'skin')
+    for x, l in ((-.0335, .060), (-.0115, .074), (.0110, .071), (.0325, .054)):
+        B.tube([(x, .100, .004), (x * 1.08, .108 + l * .42, .006), (x * 1.13, .108 + l * .76, -.003), (x * 1.15, .108 + l, -.017)], [.0126, .0120, .0110, .0080], 12, 'skin')
+    B.tube([(-.026, .024, -.004), (-.055, .056, -.009), (-.068, .086, -.014), (-.071, .114, -.021)], [.0170, .0145, .0125, .0088], 12, 'skin')
     reg(B, 'hand', 60)
 
 
@@ -224,8 +227,12 @@ arm()
 
 def brush():
     B = MB()
-    B.rbox((0, 0, 0), (.012, .15, .010), 'orange', .003)
-    B.box((0, .085, .012), (.012, .030, .018), 'paper')
+    B.rbox((0, -.030, 0), (.013, .110, .010), 'orange', .003)
+    B.cyl((0, .020, 0), (0, .070, 0), .0040, .0045, 8, 'orange')
+    B.box((0, .085, .010), (.012, .030, .018), 'paper')
+    # more foam than anybody has time for: the lips are at the origin of the bristles
+    for x, y, z, r in ((.001, .064, -.002, .0070), (-.007, .066, -.005, .0058), (.008, .066, -.006, .0062), (-.002, .067, -.011, .0066), (.006, .069, -.014, .0046), (-.009, .069, -.013, .0042)):
+        B.ellipsoid((x, y, z), r, 'paper', 12, 8)
     reg(B, 'brush')
 
 
@@ -307,34 +314,173 @@ mdoor()
 
 # -- title -----------------------------------------------------------------------------------------------
 def title():
-    """Block letters built like the buildings they sit among: slabs, notches and one bad angle."""
-    H, T, D = 7.0, 1.75, 2.6
-
-    def solid(polys):
-        B = MB()
-        for p in polys:
-            B.prism(p, -D / 2, D / 2, 'orange', axis='y')
-        return B
+    """Heavy signboard capitals, cut at an angle wherever a stroke ends in the open."""
+    W, H, T = 6.0, 9.4, 2.1
     r = lambda x0, z0, x1, z1: [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
-    W = 5.6
     glyph = {
-        # stem, bowl with a wide open counter, and a leg that kicks out like hers
-        'R': [r(0, 0, T, H), r(T, H - 1.45, W - .7, H), [(W - 1.75, 3.5), (W - .7, 2.55), (W, 3.3), (W, H - .7), (W - .7, H), (W - 1.75, H - 1.45)], r(T, 2.55, W - 1.75, 3.75), [(W - 3.35, 2.55), (W - 1.55, 0), (W + .55, 0), (W - 1.35, 2.75)]],
-        'U': [r(0, .5, T, H), r(W - T, .5, W, H), r(.5, 0, W - .5, T)],
-        'N': [r(0, 0, T, H), r(W - T, 0, W, H), [(T, H), (T, H - 2.7), (W - T, 0), (W - T, 2.7)]],
-        'E': [r(0, 0, T, H), r(T, H - 1.6, W - .3, H), r(T, H / 2 - .75, W - .8, H / 2 + .75), r(T, 0, W - .3, 1.6)],
+        # stem, bowl round a square counter, and a leg that kicks out like hers
+        'R': [r(0, 0, T, H), r(T - .1, H - 1.95, 5.05, H), [(3.95, H - 5.7), (5.05, H - 5.7), (W, H - 4.75), (W, H - .95), (5.05, H), (3.95, H)],
+              r(T - .1, H - 5.7, 4.05, H - 3.85), [(4.2, 0), (6.55, 0), (4.87, H - 5.4), (2.57, H - 5.4)]],
+        'U': [[(.95, 0), (W - .95, 0), (W, .95), (W, H), (W - T, H), (W - T, 1.95), (T, 1.95), (T, H - .7), (T, H), (0, H), (0, .95)]],
+        'N': [[(0, 0), (1.95, 0), (1.95, 5.3), (W - 2.15, 0), (W, 0), (W, H), (W - 1.95, H), (W - 1.95, H - 5.3), (2.15, H), (0, H)]],
+        'E': [[(0, 0), (6.0, 0), (5.6, 1.95), (T, 1.95), (T, 3.75), (5.15, 3.75), (4.75, 5.65), (T, 5.65), (T, H - 1.95), (5.6, H - 1.95), (6.0, H), (0, H)]],
     }
     # one line for wide screens, two for a phone held upright
     for name, lines in (('title', ['RUNNER']), ('title_tall', ['NER', 'RUN'])):
         B = MB()
         for row, word in enumerate(lines):
             for i, ch in enumerate(word):
-                x = (i - (len(word) - 1) / 2) * (W + .85) - W / 2
-                B.merge(solid(glyph[ch]), Matrix.Translation((x, 0, row * (H + .9))))
+                x = (i - (len(word) - 1) / 2) * (W + .5) - W / 2
+                for p in glyph[ch]:
+                    B.prism([(px + x, pz + row * (H + .6)) for px, pz in p], -.12, .12, 'title', axis='y')
         reg(B, name, None)
 
 
 title()
+
+
+# -- the estate under the title: seen from above and always from the same side, so that is the only side there is ------
+def tray(B, x0, x1, z0, z1, y0, y1, mat, top=None):
+    """A box with no back and no bottom. The front is at y0."""
+    B.quad((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), mat)
+    B.quad((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1), mat)
+    B.quad((x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), mat)
+    B.quad((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), top or mat)
+
+
+def front(B, x0, x1, z0, z1, y, mat):
+    B.quad((x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1), mat)
+
+
+def estate(name, seed, units, floors, wall, trim, balcony=2):
+    rng = random.Random(seed)
+    B = MB()
+    U, D, FH = 11.0, 9.0, 2.85
+    L, H, f0 = units * U, floors * FH + .4, -D / 2
+    tray(B, -L / 2, L / 2, 0, H, f0, -f0, wall, 'fog')
+    for f in range(1, floors):
+        front(B, -L / 2, L / 2, f * FH + .22, f * FH + .36, f0 - .03, trim)
+
+    def window(x, z, w, h):
+        front(B, x - w / 2 - .10, x + w / 2 + .10, z - .10, z + h + .10, f0 - .06, 'cream')
+        g = 'glasslit' if rng.random() < .05 else 'glass'
+        n = 3 if w > 1.6 else 2
+        for i in range(n):
+            a, b = x - w / 2 + w * i / n + .04, x - w / 2 + w * (i + 1) / n - .04
+            front(B, a, b, z, z + h * .62, f0 - .09, g)
+            front(B, a, b, z + h * .62 + .08, z + h, f0 - .09, g)
+        tray(B, x - w / 2 - .16, x + w / 2 + .16, z - .24, z - .12, f0 - .22, f0, 'pale')
+
+    def loggia(x, z, w):
+        d = 1.05
+        tray(B, x - w / 2, x + w / 2, z, z + .92, f0 - d, f0, rng.choice([wall, trim, 'pale', 'fog']))
+        front(B, x - w / 2, x + w / 2, z - .14, z, f0 - d + .01, 'steel')
+        tray(B, x - w / 2 + .05, x + w / 2 - .05, z + .92, z + 2.32, f0 - d + .06, f0, 'glasslit' if rng.random() < .05 else 'glass')
+        for i in range(5):
+            xx = x - w / 2 + .05 + (w - .1) * i / 4
+            front(B, xx - .05, xx + .05, z + .92, z + 2.32, f0 - d, 'cream')
+        front(B, x - w / 2, x + w / 2, z + 1.72, z + 1.80, f0 - d - .01, 'cream')
+        tray(B, x - w / 2 - .06, x + w / 2 + .06, z + 2.32, z + 2.44, f0 - d - .05, f0, trim)
+
+    for u in range(units):
+        x = -L / 2 + U * (u + .5)
+        # the stair, with its half-landing windows and a canopy over the door
+        front(B, x - 1.25, x + 1.25, 0, H, f0 - .05, trim)
+        for f in range(floors):
+            z = f * FH + (2.6 if f == 0 else 1.9)
+            if z + 1 < H:
+                front(B, x - .62, x + .62, z - .08, z + .98, f0 - .08, 'pale')
+                for a in (-.55, .04):
+                    front(B, x + a, x + a + .51, z, z + .9, f0 - .11, 'glass')
+        front(B, x - .85, x + .85, 0, 2.1, f0 - .10, 'char')
+        tray(B, x - 1.4, x + 1.4, 2.2, 2.4, f0 - 1.3, f0, 'kerb')
+        for s in (-1, 1):
+            for f in range(floors):
+                z = f * FH
+                if balcony == 2 or (balcony == 1 and s > 0):
+                    window(x + s * 2.35, z + 1.05, 1.3, 1.45)
+                    loggia(x + s * 4.35, z + .30, 2.05)
+                else:
+                    window(x + s * 2.45, z + 1.05, 1.4, 1.45)
+                    window(x + s * 4.45, z + 1.05, 1.8, 1.45)
+                if rng.random() < .62:          # air conditioning
+                    xx = x + s * (3.18 if balcony == 0 else 1.55 + .0) + rng.uniform(-.06, .06)
+                    zz = z + rng.uniform(.62, .95)
+                    tray(B, xx - .36, xx + .36, zz, zz + .55, f0 - .42, f0, 'pale')
+                    front(B, xx - .30, xx + .10, zz + .06, zz + .49, f0 - .44, 'slate')
+        for xx in (x - U / 2 + .1, x + 1.36):
+            front(B, xx - .06, xx + .06, 0, H, f0 - .13, rng.choice(['fog', 'steel']))
+    for s in (-1, 1):                                       # a column of small windows up each gable
+        X = s * (L / 2 + .04)
+        for f in range(floors):
+            for y in (-1.6, 1.9):
+                q = [(X, y - .5, f * FH + 1.2), (X, y + .5, f * FH + 1.2), (X, y + .5, f * FH + 2.3), (X, y - .5, f * FH + 2.3)]
+                B.quad(*(q if s > 0 else q[::-1]), 'glass')
+
+    # the roof: parapet, stair heads, water heaters, tanks, aerials and whatever nobody took back down
+    for y0, y1 in ((f0 - .22, f0 + .12), (-f0 - .12, -f0 + .22)):
+        B.bbox((-L / 2 - .2, y0, H - .15), (L / 2 + .2, y1, H + .75), trim)
+    for s in (-1, 1):
+        B.bbox((min(s * (L / 2 - .12), s * (L / 2 + .2)), f0, H - .15), (max(s * (L / 2 - .12), s * (L / 2 + .2)), -f0, H + .75), trim)
+    for u in range(units):
+        x = -L / 2 + U * (u + .5)
+        B.bbox((x - 1.35, -.4, H), (x + 1.35, 3.6, H + 2.5), wall)
+        B.bbox((x - 1.6, -.7, H + 2.5), (x + 1.6, 3.8, H + 2.7), 'cream')
+        B.quad((x - .5, -.42, H), (x + .4, -.42, H), (x + .4, -.42, H + 1.95), (x - .5, -.42, H + 1.95), 'char')
+        B.bbox((x - U / 2 - .1, f0, H), (x - U / 2 + .1, -f0, H + .5), 'pale')
+        for i in range(rng.randint(2, 4)):
+            xx, yy = x + rng.choice([-1, 1]) * rng.uniform(2.2, 4.6), rng.uniform(-3.0, 2.2)
+            k = rng.random()
+            if k < .6:                                      # solar heater: a tilted panel with a drum along the top
+                B.quad((xx - .75, yy - .8, H + .25), (xx + .75, yy - .8, H + .25), (xx + .75, yy + .5, H + 1.25), (xx - .75, yy + .5, H + 1.25), 'glass')
+                B.bbox((xx - .85, yy + .45, H + 1.15), (xx + .85, yy + .85, H + 1.55), 'pale')
+            elif k < .8:
+                B.cyl((xx, yy, H), (xx, yy, H + 1.5), .7, .7, 10, 'steel')
+            else:
+                B.bbox((xx - .8, yy - .5, H), (xx + .8, yy + .5, H + .7), rng.choice(['brick', 'slate', 'wood']))
+        if rng.random() < .8:
+            xx = x + rng.uniform(-4, 4)
+            B.bbox((xx - .05, 2.4, H), (xx + .05, 2.5, H + 3.4), 'char')
+            for z in (2.7, 3.2):
+                B.bbox((xx - .6, 2.42, H + z), (xx + .6, 2.48, H + z + .06), 'char')
+    return reg(B, name, None)
+
+
+estate('estate_a', 4, 4, 6, 'ochre', 'cream', 2)
+estate('estate_b', 11, 4, 6, 'cream', 'pale', 1)
+estate('estate_c', 23, 5, 5, 'tile', 'cream', 0)
+
+
+def yard():
+    """What lies between two rows: a lane, the cars nobody can park, bicycle sheds and bare earth."""
+    rng = random.Random(8)
+    B = MB()
+    L, D = 56.0, 28.0                                       # it runs on under the blocks themselves
+    B.quad((-L / 2, -D / 2, -.02), (L / 2, -D / 2, -.02), (L / 2, D / 2, -.02), (-L / 2, D / 2, -.02), 'steel')
+    B.quad((-L / 2, -2.6, 0), (L / 2, -2.6, 0), (L / 2, 2.6, 0), (-L / 2, 2.6, 0), 'asphalt')
+    for y in (-2.75, 2.6):
+        B.bbox((-L / 2, y, 0), (L / 2, y + .15, .14), 'pale')
+    for k in range(9):                                      # beds
+        x = -L / 2 + 3 + k * 6.1
+        B.bbox((x, 4.0, 0), (x + 4.4, 7.0, .25), 'leaf' if k % 3 else 'rust')
+    x = -L / 2 + 1.5
+    while x < L / 2 - 5:
+        if rng.random() < .72:                              # a car, as far as anyone can tell from up here
+            c = rng.choice(['fog', 'slate', 'pale', 'char', 'busblue', 'cream', 'steel'])
+            B.bbox((x, -4.55, .28), (x + 4.3, -2.95, .92), c)
+            B.bbox((x + .8, -4.42, .92), (x + 3.4, -3.08, 1.42), 'glass')
+            B.bbox((x + 1.05, -4.36, 1.42), (x + 3.15, -3.14, 1.47), c)
+            for w in (.75, 3.55):
+                B.bbox((x + w - .32, -4.58, 0), (x + w + .32, -4.5, .62), 'ink')
+        x += rng.uniform(4.9, 6.4)
+    for x in (-16, 9):
+        B.box((x, -6.6, 2.15), (10, 2.3, .08), 'steel', r=(8, 0, 0))
+        for i in range(9):
+            B.box((x - 4.8 + i * 1.2, -6.6, 2.21), (.06, 2.3, .06), 'char', r=(8, 0, 0))
+    return reg(B, 'yard', None)
+
+
+yard()
 
 for o, t in KIT:
     print('%-12s %6d tris' % (o.name, t))
@@ -358,7 +504,10 @@ if out:
     D['card'].location = (0, -.09, -.12)
     preview(os.path.join(out, 'cut_punch.png'), (-.5, -2.4, .25), (.1, 0, .1), lens=35, res=(640, 480))
     only(['title'])
-    preview(os.path.join(out, 'cut_title.png'), (0, -60, 12), (0, 0, 3.4), lens=50, res=(900, 300))
+    preview(os.path.join(out, 'cut_title.png'), (0, -60, 12), (0, 0, 4.6), lens=50, res=(900, 300))
+    for i, n in enumerate(('estate_a', 'estate_b', 'estate_c')):
+        only([n])
+        preview(os.path.join(out, 'cut_%s.png' % n), (-14, -62, 44), (0, 0, 8), lens=42, res=(1400, 700))
     only(['sleeve', 'hand', 'card'])
     D['hand'].location = (0, 1.02, 0)
     D['card'].location = (0, 1.24, 0)

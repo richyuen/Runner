@@ -4,14 +4,14 @@ import { clamp, easeIn, easeInOut, easeOut, lerp, Rng, smooth, TAU } from '../co
 import { InkMaterial } from '../render/InkMaterial';
 import { CAST_LAYER, FX, SUN_SPAN } from '../render/Pipeline';
 import { U } from '../render/uniforms';
-import { titleScenery } from '../world/scenery';
+import { TITLE, titleScenery } from '../world/scenery';
 import type { Game, Script } from './Game';
 import type { ZoneId } from './zones';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FORWARD = V(0, 0, -1);
-/** Where her mouth is, relative to the head bone, when she faces the camera. */
-const MOUTH = { y: 0.008, z: 0.165 };
+/** Where the brush goes in, on the model as it was built: she faces -z. */
+const MOUTH = { x: -0.012, y: 1.419, z: -0.108 };
 
 interface Lead {
   until: number;
@@ -55,8 +55,9 @@ export class Cuts {
 
   // ---------------------------------------------------------------- stagecraft
 
-  private prop(name: string, seed = 0.31, dark = 0, parent: THREE.Object3D = this.set) {
-    const mat = new InkMaterial();
+  /** `hollow`: the camera will cut it open, so its inside has to be drawn too. */
+  private prop(name: string, seed = 0.31, dark = 0, parent: THREE.Object3D = this.set, hollow = false) {
+    const mat = new InkMaterial({ doubleSide: hollow });
     mat.uniforms.uInst!.value = new THREE.Vector4(seed, 0, dark, 0);
     this.solid.push(mat);
     const m = new THREE.Mesh(this.g.assets.get(name), mat);
@@ -162,34 +163,52 @@ export class Cuts {
 
   *title(): Script {
     const g = this.g;
-    this.stage('title');
+    this.stage('title', 175);
     g.state = 'title';
     g.stage.clear();
-    titleScenery(g.stage, new Rng(3));
+    const cars = titleScenery(g.stage, new Rng(3));
     g.stage.build();
     g.stage.root.visible = true;
     const wide = this.prop('title', 0.99);
     const tall = this.prop('title_tall', 0.99);
+    // never seen: these only keep the low sun off the street and the first row's lower floors
+    for (let i = -2; i <= 2; i++) {
+      const m = this.prop('slab');
+      m.position.set(i * 50 - 9, 0, -(TITLE.first - TITLE.step - 9));
+      m.layers.set(CAST_LAYER);
+    }
     g.hud.title(true, g.best);
     g.audio.section('title');
+    const eye = 76;
+    const back = TITLE.first + TITLE.step * TITLE.letters - TITLE.step / 2;
     let t = 0;
     for (;;) {
       const dt = yield;
       t += dt;
-      const sway = Math.sin(t * 0.23);
+      const sway = Math.sin(t * 0.21);
       // held upright, a phone gets it on two lines
       const upright = g.rig.aspect < 0.8;
       wide.visible = !upright;
       tall.visible = upright;
-      const k = clamp(g.rig.aspect / 1.6, 0.4, 1);
-      wide.scale.setScalar(4.3 * k);
-      wide.position.set(0, 14 + (1 - k) * 16, -150);
-      tall.scale.setScalar(4.3 * clamp(g.rig.aspect / 0.46, 0.8, 1.35));
-      tall.position.set(0, 18, -150);
-      this.cam(dt, sway * 14, 46 + Math.sin(t * 0.31) * 3, 8, sway * 3, 25, -150, 50, sway * 0.025);
-      g.drift.set(Math.cos(t * 0.23) * 2, 0, 0);
-      g.aim(0, 0, -100);
-      g.stage.update(60, 160, 480);
+      const fov = 42;
+      // as wide as the page allows, standing behind the third row with its feet lost in the roofs
+      const across = 2 * Math.hypot(back + 40, eye - 34) * Math.tan((fov * Math.PI) / 360) * g.rig.aspect;
+      wide.scale.setScalar(Math.min(4.9, (across * 0.86) / 39.5));
+      wide.scale.y *= 1.17;
+      wide.position.set(0, 9, -back);
+      tall.scale.setScalar((across * 0.88) / 19.5);
+      tall.position.set(0, 19, -back);
+      // (a tall screen usually gets a wider lens; not here)
+      const lens = fov - clamp((1 - g.rig.aspect) / 0.55) * 22;
+      this.cam(dt, sway * 9, eye + Math.sin(t * 0.31) * 1.6, 40, sway * 2, 12, -back, lens, sway * 0.012);
+      g.drift.set(0, 0, 0);
+      g.aim(0, 0, -150);
+      for (const car of cars) {
+        const way = car.ry < 0 ? 1 : -1;
+        car.x += way * dt * (car.track.name === 'bus' ? 6 : 8.5);
+        if (car.x * way > 126) car.x -= way * 252;
+      }
+      g.stage.update(60, 160, 480, 260);
     }
   }
 
@@ -258,7 +277,7 @@ export class Cuts {
       const k = clamp((t - ring + 0.075) / 0.075);
       if (k > 0) {
         arm.root.visible = true;
-        arm.reach(from, from.clone().lerp(hit, easeIn(k, 2)), 0.6);
+        arm.reach(from, from.clone().lerp(hit, easeIn(k, 2)), 1.35);
         if (k >= 1 && clock.scale.y === 1) {
           clock.scale.set(1.16, 0.66, 1.16);
           g.sfx('slam');
@@ -275,6 +294,9 @@ export class Cuts {
     this.cast('idle', 0, 0, 0, Math.PI);
     // teeth, hat and rucksack, all at once
     const brush = this.prop('brush', 0.99);
+    // the corner of her mouth, in the bones' own space
+    const { skeleton } = g.hero.mesh;
+    const corner = V(MOUTH.x, MOUTH.y, MOUTH.z).applyMatrix4(skeleton.boneInverses[skeleton.bones.indexOf(g.hero.head as THREE.Bone)]!);
     const mouth = V();
     g.sfx('cut');
     g.juice.burst(0.75, 2.2);
@@ -285,10 +307,10 @@ export class Cuts {
       const k = easeOut(t / dur, 4);
       g.hero.root.position.y = Math.sin(Math.floor(t * 40) * 2.1) * 0.008;
       g.hero.update(dt, V(0, 0, -1));
-      g.hero.head.getWorldPosition(mouth);
-      const scrub = Math.sin(t * 62) * 0.016;
-      brush.position.set(mouth.x + 0.085 + scrub, mouth.y + MOUTH.y, mouth.z + MOUTH.z);
-      brush.rotation.set(0, Math.PI * 0.34, 0.1);
+      g.hero.head.updateWorldMatrix(true, false);
+      g.hero.head.localToWorld(mouth.copy(corner));
+      brush.rotation.set(0, Math.PI * 0.30, 0.16);
+      brush.position.set(0, 0, 0.068 + Math.sin(t * 62) * 0.007).applyEuler(brush.rotation).add(mouth);
       this.cam(dt, 0.12, 1.46, lerp(1.9, 0.92, k), 0, 1.47, 0, lerp(62, 36, k), 0.14 - k * 0.06);
       g.drift.set(0, 0, -10 * (1 - k));
     }
@@ -300,7 +322,7 @@ export class Cuts {
     this.stage('stairwell', 7);
     const H = 2.8;
     const N = 8;
-    for (let i = 0; i < N; i++) this.prop('stairwell', i * 0.13).position.y = -H * (i + 1);
+    for (let i = 0; i < N; i++) this.prop('stairwell', i * 0.13, 0, this.set, true).position.y = -H * (i + 1);
     this.cast('run', 0, 0, 0);
     g.sfx('whoosh');
     const C = 1.05 + 1.35 / 2;
@@ -631,7 +653,7 @@ export class Cuts {
   *punch(): Script {
     const g = this.g;
     const spare = Math.max(0, g.left);
-    this.stage('clockin', 2);
+    this.stage('clockin', 3.4);
     this.prop('punch', 0.4);
     const arm = this.arm();
     const card = this.prop('card', 1, 0, arm.root);
@@ -664,7 +686,7 @@ export class Cuts {
         g.juice.burst(0.8, 4);
         g.juice.hitstop(0.06);
       }
-      this.cam(dt, lerp(-0.45, 0.16, e), lerp(0.16, 0.08, e), lerp(2.5, 1.35, e), lerp(-0.5, -0.07, e), 0.02, 0, 50, 0.09);
+      this.cam(dt, lerp(-0.45, 0.12, e), lerp(0.16, 0.08, e), lerp(2.5, 1.35, e), lerp(-0.5, -0.12, e), 0.02, 0, 50, 0.09);
       g.drift.set(12 * (1 - k) * k, 0, -8 * (1 - k));
     }
     const bonus = Math.round(spare * 100) * g.day;
@@ -677,7 +699,7 @@ export class Cuts {
     while (t < 1.9 && !g.skip) {
       const dt = yield;
       t += dt;
-      this.cam(dt, 0.16 - t * 0.02, 0.08, 1.35 - t * 0.05, -0.07, 0.02, 0, 50, 0.09);
+      this.cam(dt, 0.12 - t * 0.02, 0.08, 1.35 - t * 0.05, -0.12, 0.02, 0, 50, 0.09);
       g.drift.set(0, 0, 0);
     }
     g.hud.clear();
@@ -712,6 +734,10 @@ export class Cuts {
     let shown = false;
     const start = g.rig.cam.position.clone();
     const wall = g.scatter();
+    // on the bus and the train, keep to the middle of the aisle and under the handrails
+    const low = g.zone.limitX < 3;
+    const cx = !low ? x0 + 0.9 : x0 < -0.3 ? -0.4 : 0.4;
+    const cy = low ? 1.7 : Math.min(g.zone.limitY, 2.05);
     for (;;) {
       const dt = yield;
       g.lateFor += dt;
@@ -731,7 +757,7 @@ export class Cuts {
       U.uBend.value.w = -p.s;
       const k = easeInOut(clamp(t / 1.5));
       const hy = g.zone.ground(p.s);
-      this.cam(dt, lerp(start.x, x0 + 0.9, k), lerp(start.y, hy + Math.min(g.zone.limitY, 2.05), k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
+      this.cam(dt, lerp(start.x, cx, k), lerp(start.y, hy + cy, k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
       g.drift.set(0, 0, -v * 0.5);
       g.juice.late = smooth(0, 1.2, t) * 0.82;
       if (t > 0.45 && !shown) {

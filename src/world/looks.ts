@@ -43,7 +43,7 @@ export const LOOKS = {
     line: [1, 0.95, 1.5, 0.5], grade: [0.62, 1.15, 0.02, 0.5], shadowTint: '#1c2b35', lightTint: '#f8eed4', hatch: 1, cloud: 0.6, lamps: 0.85, shadow: 1,
   },
   station: {
-    sun: [0.25, 0.9, 0.3], lit: [1.05, 1.03, 0.96], shade: [0.7, 0.76, 0.78], bounce: [0.03, 0.035, 0.035],
+    sun: [-0.62, 0.62, -0.42], lit: [1.34, 1.22, 0.98], shade: [0.56, 0.63, 0.67], bounce: [0.03, 0.035, 0.035],
     horizon: '#a9b6b3', zenith: '#5d7076', glow: '#c9d0c4', fog: [0.0125, 1.5, 0.95, 0.0],
     line: [1, 0.95, 1.5, 0.4], grade: [0.5, 1.2, 0.01, 0.55], shadowTint: '#1a2930', lightTint: '#eef0dc', hatch: 1.05, cloud: 0, lamps: 1, shadow: 1,
   },
@@ -53,7 +53,7 @@ export const LOOKS = {
     line: [1.05, 0.96, 1.6, 0.62], grade: [0.56, 1.2, 0.0, 0.6], shadowTint: '#17232c', lightTint: '#faeed0', hatch: 1.1, cloud: 0.5, lamps: 0.8, shadow: 1,
   },
   office: {
-    sun: [-0.93, 0.25, 0.26], lit: [1.36, 1.26, 1.05], shade: [0.72, 0.78, 0.8], bounce: [0.04, 0.045, 0.045],
+    sun: [-0.95, 0.17, 0.24], lit: [1.42, 1.3, 1.04], shade: [0.6, 0.67, 0.7], bounce: [0.04, 0.045, 0.045],
     horizon: '#cdd5cf', zenith: '#a0b0b0', glow: '#f6f2df', fog: [0.0125, 1.5, 0.95, 0.0],
     line: [1, 0.95, 1.5, 0.35], grade: [0.52, 1.14, 0.03, 0.42], shadowTint: '#22323a', lightTint: '#f4f1df', hatch: 0.95, cloud: 0, lamps: 1, shadow: 1,
   },
@@ -73,9 +73,9 @@ export const LOOKS = {
     line: [1.2, 1, 2, 0.65], grade: [0.5, 1.22, 0.0, 0.7], shadowTint: '#121b21', lightTint: '#f5ead0', hatch: 1.15, cloud: 0, lamps: 0, shadow: 1,
   },
   title: {
-    sun: [0.62, 0.42, 0.3], lit: [1.12, 1.07, 0.95], shade: [0.5, 0.58, 0.64], bounce: [0.04, 0.045, 0.045],
-    horizon: '#cfd2c7', zenith: '#7f949b', glow: '#f7efd6', fog: [0.0036, 1.7, 0.97, 0.004],
-    line: [0.95, 0.9, 1.6, 0.2], grade: [0.6, 1.12, 0.03, 0.45], shadowTint: '#26353d', lightTint: '#f8eed4', hatch: 0.9, cloud: 0.7, lamps: 0, shadow: 1,
+    sun: [-0.42, 0.2, 0.8], lit: [1.1, 0.98, 0.76], shade: [0.36, 0.43, 0.47], bounce: [0.03, 0.035, 0.035],
+    horizon: '#b5c3c4', zenith: '#5f7b87', glow: '#c9d0c6', fog: [0.0023, 1.9, 0.95, 0.0],
+    line: [1, 1, 1.5, 0.3], grade: [0.66, 1.18, 0.0, 0.4], shadowTint: '#1d2c35', lightTint: '#f8eed4', hatch: 1.1, cloud: 0.4, lamps: 0.6, shadow: 1,
   },
 } satisfies Record<string, Look>;
 

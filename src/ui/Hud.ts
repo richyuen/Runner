@@ -394,7 +394,7 @@ export class Hud {
 
   onTime(days: readonly DayRecord[], spare: number, bonus: number, score: number) {
     this.card(days, [['Score', count(score)]]);
-    this.verdict('fine', '准时', 'On time', `${spare.toFixed(1)} s to spare. Bonus ${count(bonus)}.`);
+    this.verdict('fine', '准时', 'On time', `${spare.toFixed(1)} s to spare\nBonus ${count(bonus)}`);
   }
 
   /** Back to a clean page, ready to run. */

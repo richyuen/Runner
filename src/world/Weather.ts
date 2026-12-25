@@ -64,12 +64,13 @@ export class Sky {
       const wy = (((p.y - cam.y) % BOX.y) + BOX.y) % BOX.y;
       const wz = (((p.z - cam.z) % BOX.z) + BOX.z) % BOX.z;
       _p.set(cam.x + wx - BOX.x / 2, cam.y + wy - BOX.y * 0.42, cam.z + wz - BOX.z + 1.5);
-      // never thinner than a pen can draw
-      const pen = Math.max(0.005, _p.distanceTo(cam) * 0.0011);
+      // never thinner than a pen can draw, nor thicker than one when it passes right by the eye
+      const away = _p.distanceTo(cam);
+      const pen = Math.min(Math.max(0.005, away * 0.0011), away * 0.0019);
       if (rain) _s.set(pen, 0.22 + speed * 0.013 * k, pen);
       else if (sand) _s.set(pen * 1.3, 0.05 + speed * 0.014 * k, pen * 1.3);
       else {
-        const r = Math.max(pen, 0.018 + k * 0.02);
+        const r = Math.min(Math.max(pen, 0.018 + k * 0.02), away * 0.009);
         _s.set(r, r + speed * 0.0022, r);
       }
       this.mesh.setMatrixAt(i, _m.compose(_p, _q, _s));

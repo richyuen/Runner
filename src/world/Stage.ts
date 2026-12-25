@@ -4,7 +4,8 @@ import { InkMaterial } from '../render/InkMaterial';
 import { CAST_LAYER } from '../render/Pipeline';
 import { OUTSIDE } from '../render/uniforms';
 
-export type MatKind = 'solid' | 'crowd' | 'wind' | 'wire' | 'ground' | 'sheer';
+/** `unseen` things only stand in the sun's way: they shape the light indoors and are never drawn. */
+export type MatKind = 'solid' | 'crowd' | 'wind' | 'wire' | 'ground' | 'sheer' | 'unseen';
 
 /** One placed prop. World z is -s, where s is distance travelled. */
 export interface Placed {
@@ -24,7 +25,7 @@ export interface Placed {
   i: number;
 }
 
-/** Metres ahead that still cast shadows. */
+/** Metres ahead that still cast shadows, unless a scene asks for more. */
 const SHADOW_REACH = 72;
 
 /** Where each family of props drops to its decimated version, in metres ahead. */
@@ -54,7 +55,7 @@ export class Track {
   private caster: THREE.InstancedMesh | null = null;
   private mid = -1;
 
-  constructor(readonly name: string, private geo: THREE.BufferGeometry, private mat: InkMaterial, private cast: boolean, readonly dynamic: boolean, private lo_: THREE.BufferGeometry | null, private split: number) {
+  constructor(readonly name: string, private geo: THREE.BufferGeometry, private mat: InkMaterial, private cast: boolean, readonly dynamic: boolean, private lo_: THREE.BufferGeometry | null, private split: number, private seen = true) {
     this.mesh = this.alloc(16);
   }
 
@@ -79,7 +80,8 @@ export class Track {
         c.geometry.setAttribute('aInst', m.geometry.attributes.aInst!);
         c.layers.set(CAST_LAYER);
       }
-    } else if (this.cast) m.layers.enable(CAST_LAYER);
+    } else if (!this.seen) m.layers.set(CAST_LAYER);
+    else if (this.cast) m.layers.enable(CAST_LAYER);
     return m;
   }
 
@@ -131,7 +133,7 @@ export class Track {
     this.lo = this.hi = this.mid = -1;
   }
 
-  update(from: number, to: number, eye: number) {
+  update(from: number, to: number, eye: number, reach: number) {
     const it = this.items;
     if (!it.length) return;
     const M = this.mesh.instanceMatrix.array as Float32Array;
@@ -176,7 +178,7 @@ export class Track {
     let near = this.mesh.count;
     if (!this.dynamic) {
       near = 0;
-      while (this.lo + near < this.hi && it[this.lo + near]!.s < eye + SHADOW_REACH) near++;
+      while (this.lo + near < this.hi && it[this.lo + near]!.s < eye + reach) near++;
     }
     if (this.caster) {
       this.caster.count = near;
@@ -214,6 +216,7 @@ export class Stage {
       wire: new InkMaterial({ thin: true, uniforms }),
       ground: new InkMaterial({ uniforms }),
       sheer: new InkMaterial({ doubleSide: true, uniforms }),
+      unseen: new InkMaterial({ uniforms }),
     };
   }
 
@@ -231,7 +234,7 @@ export class Stage {
     let t = this.tracks.get(key);
     if (!t) {
       const lo = `${prop}_lo`;
-      t = new Track(prop, this.assets.get(prop), this.mats[kind], kind !== 'ground' && this.casts(prop), dynamic, this.assets.has(lo) ? this.assets.get(lo) : null, split(prop));
+      t = new Track(prop, this.assets.get(prop), this.mats[kind], kind !== 'ground' && this.casts(prop), dynamic, this.assets.has(lo) ? this.assets.get(lo) : null, split(prop), kind !== 'unseen');
       this.tracks.set(key, t);
     }
     const p: Placed = {
@@ -246,7 +249,8 @@ export class Stage {
     for (const t of this.tracks.values()) t.build(this.root);
   }
 
-  update(s: number, behind = 14, ahead = 190) {
-    for (const t of this.tracks.values()) t.update(s - behind, s + ahead, s);
+  /** `reach` is how many metres ahead still cast shadows. */
+  update(s: number, behind = 14, ahead = 190, reach = SHADOW_REACH) {
+    for (const t of this.tracks.values()) t.update(s - behind, s + ahead, s, reach);
   }
 }

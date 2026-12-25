@@ -122,6 +122,7 @@ export interface Stair {
 export function stationScenery(st: Stage, rng: Rng, len: number, stair: Stair) {
   const hall = (c: number, y: number, lower: boolean) => {
     st.place('platform', c, 0, { y }, 'solid');
+    st.place('louvre', c, 0, { y }, 'unseen');
     st.place('pillar', c - 6, 4.15, { y });
     st.place('pillar', c, 4.15, { y });
     const n = lower ? rng.int(5, 8) : rng.int(2, 4);
@@ -132,6 +133,7 @@ export function stationScenery(st: Stage, rng: Rng, len: number, stair: Stair) {
   for (let c = -54; c + 6 <= stair.at + 0.01; c += 12) hall(c, 0, false);
   st.place('bulkhead', stair.at, 0);
   st.place('stairs', stair.at, 0);
+  st.place('louvre', stair.at + stair.run / 2, 0, {}, 'unseen');
   let k = 0;
   for (let c = stair.at + stair.run + 6; c < len + 110; c += 12, k++) {
     hall(c, -stair.drop, true);
@@ -145,6 +147,7 @@ export function officeScenery(st: Stage, rng: Rng, len: number) {
   for (let c = -60; c < len + 100; c += 12) {
     st.place('off_floor', c, 0, {}, 'solid');
     st.place('off_window', c, 0);
+    st.place('off_shade', c, 0, {}, 'unseen');
     st.place('off_wall', c, 0);
     st.place('column', c + 4, -3.75);
     st.place('column', c - 2, 3.75);
@@ -161,14 +164,44 @@ export function officeScenery(st: Stage, rng: Rng, len: number) {
   }
 }
 
-/** The endless estate behind the title. */
-export function titleScenery(st: Stage, rng: Rng) {
-  for (let r = -2; r < 16; r++)
-    for (let c = -5; c <= 5; c++) {
-      if (r < 1 && Math.abs(c) < 1) continue;
-      st.place('slab', r * 30 + rng.range(-1, 1), c * 52 + (r % 2) * 9, { ry: rng.range(-0.02, 0.02), sy: rng.range(0.9, 1.15), inst: [rng.next() * 0.99, 0, rng.range(0, 0.12), 0] });
+/** How far ahead the street in front of the title lies, and the block that stands behind it. */
+export const TITLE = { street: 50, first: 67, step: 26, letters: 3 };
+
+/** The endless estate the title stands in, seen from above. Returns the traffic, which runs left to right. */
+export function titleScenery(st: Stage, rng: Rng): Placed[] {
+  const BLOCKS = ['estate_a', 'estate_b', 'estate_c'] as const;
+  // the street at the bottom of the picture
+  for (let x = -126; x <= 126; x += 14) {
+    st.place(rng.chance(0.5) ? 'ground_a' : 'ground_b', TITLE.street, x, { ry: HALF }, 'ground');
+    st.place(rng.chance(0.5) ? 'tree_a' : 'tree_b', TITLE.street + 5, x + rng.range(-3, 3), { ry: rng.range(0, 6.28), scale: rng.range(0.9, 1.2), inst: [rng.next() * 0.99, 1.6, 0, 0] }, 'wind');
+    if (x % 28 === 0) st.place('lamp', TITLE.street + 4.4, x + 7, { ry: HALF });
+  }
+  for (let r = 0; r < 17; r++) {
+    const s = TITLE.first + r * TITLE.step;
+    // further out than this nobody can tell one block from another
+    const far = r > 8;
+    const half = 60 + r * 24;
+    let x = -half - rng.range(0, 40);
+    while (x < half) {
+      const name = far ? 'slab' : rng.pick(BLOCKS);
+      const w = name === 'estate_c' ? 55 : far ? 46 : 44;
+      st.place(name, s, x + w / 2, { ry: rng.range(-0.012, 0.012), sy: rng.range(0.94, 1.08), inst: [rng.next() * 0.99, 0, rng.range(0, 0.12), 0] });
+      x += w + rng.range(5, 11);
     }
-  for (let i = 0; i < 26; i++) st.place(rng.chance(0.5) ? 'tower_a' : 'tower_b', rng.range(200, 470), rng.range(-260, 260), { ry: rng.chance(0.5) ? HALF : 0, sy: rng.range(0.8, 1.3) });
+    if (r < 7)
+      for (let y = -half - 76; y < half + 76; y += 56) {
+        st.place('yard', s - TITLE.step / 2, y + 28, {}, 'ground');
+        for (let i = 0; i < 3; i++) if (r < 5 || rng.chance(0.4)) st.place(rng.chance(0.5) ? 'tree_a' : 'tree_b', s - TITLE.step / 2 + rng.range(4.5, 6.5), y + rng.range(0, 56), { ry: rng.range(0, 6.28), scale: rng.range(0.9, 1.3), inst: [rng.next() * 0.99, 1.6, 0, 0] }, 'wind');
+      }
+  }
+  for (let i = 0; i < 16; i++) st.place(rng.chance(0.5) ? 'tower_a' : 'tower_b', rng.range(330, 470), rng.range(-380, 380), { ry: rng.chance(0.5) ? HALF : 0, sy: rng.range(0.8, 1.2) });
+  const cars: Placed[] = [];
+  for (const side of [1, -1])
+    for (let i = 0; i < 7; i++) {
+      const kind = i === 2 && side > 0 ? 'bus' : rng.pick(['taxi', 'sedan', 'van', 'taxi']);
+      cars.push(st.place(kind, TITLE.street - side * 1.9, -110 + i * 33 + rng.range(-7, 7), { ry: -side * HALF }, 'solid', true));
+    }
+  return cars;
 }
 
 /** The train on the other side of the yellow line, as one long dynamic row of cars. */

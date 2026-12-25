@@ -164,6 +164,52 @@ class MB:
             self.m.append(mats[-1])
         return self
 
+    def paint(self, rings, path, width, mat, weights=None, lift=.0012, taper=True, n=10):
+        """A brush stroke lying on the surface that `rings` describe (as given to loft).
+
+        path is a list of (u, v): u runs round a ring 0..1, v along the rings 0..len-1."""
+        def way(t):
+            k = t * (len(path) - 1)
+            i = min(int(k), len(path) - 2)
+            a, b = path[i], path[i + 1]
+            return a[0] + (b[0] - a[0]) * (k - i), a[1] + (b[1] - a[1]) * (k - i)
+        left, right, ws = [], [], []
+        for i in range(n + 1):
+            t = i / n
+            u, v = way(t)
+            p, nrm = on(rings, u, v)
+            along = on(rings, *way(min(1, t + .02)))[0] - on(rings, *way(max(0, t - .02)))[0]
+            side = nrm.cross(along).normalized() * width / 2 * (max(.04, math.sin(math.pi * t) ** .6) if taper else 1)
+            left.append(p + side + nrm * lift)
+            right.append(p - side + nrm * lift)
+            if isinstance(weights, list):
+                r = min(int(min(max(v, 0), len(rings) - 1)), len(rings) - 2)
+                f, w = min(max(v, 0), len(rings) - 1) - r, {}
+                for src, k in ((weights[r], 1 - f), (weights[r + 1], f)):
+                    for bone, val in src.items():
+                        w[bone] = w.get(bone, 0) + val * k
+                ws.append(w)
+            else:
+                ws.append(weights(p) if callable(weights) else weights)
+        base = len(self.v)
+        for l, r, w in zip(left, right, ws):
+            self.v += [l, r]
+            self.w += [w, w]
+        for i in range(n):
+            a = base + i * 2
+            self.f.append([a + 1, a + 3, a + 2, a])
+            self.m.append(mat)
+        return self
+
+    def patch(self, rings, uvs, mat, weights=None, lift=.0012):
+        """A flat shape cut out of paint and laid on that same surface: uvs run round its edge."""
+        pts = [on(rings, u, v) for u, v in uvs]
+        mid = on(rings, sum(u for u, _ in uvs) / len(uvs), sum(v for _, v in uvs) / len(uvs))
+        vs = [mid[0] + mid[1] * lift] + [p + n * lift for p, n in pts]
+        turn = sum(((vs[i] - vs[0]).cross(vs[i % len(pts) + 1] - vs[0]).dot(mid[1]) for i in range(1, len(vs))), 0.0)
+        fs = [(0, i, i % len(pts) + 1) if turn > 0 else (0, i % len(pts) + 1, i) for i in range(1, len(vs))]
+        return self.add(vs, fs, mat, weights)
+
     def cyl(self, a, b, r0, r1=None, seg=8, mat='ink', caps=(True, True), weights=None, m=None):
         r1 = r0 if r1 is None else r1
         a, b = V(a), V(b)
@@ -213,7 +259,42 @@ class MB:
         return self.add(ring, [tuple(range(seg))], mat, weights)
 
     # -- output ---------------------------------------------------------------
+    def outward(self):
+        """Turn round every closed piece whose faces look inwards. The game only draws the front of a face, so a
+        piece that is inside out shows the far side of its own inside, which is easy to miss and always wrong."""
+        root = list(range(len(self.v)))
+
+        def find(i):
+            while root[i] != i:
+                root[i] = root[root[i]]
+                i = root[i]
+            return i
+        for f in self.f:
+            for i in f[1:]:
+                root[find(i)] = find(f[0])
+        parts = {}
+        for k, f in enumerate(self.f):
+            parts.setdefault(find(f[0]), []).append(k)
+        spot = [(round(p.x, 5), round(p.y, 5), round(p.z, 5)) for p in self.v]
+        turned = 0
+        for part in parts.values():
+            edges, vol = {}, 0.0
+            for k in part:
+                f = self.f[k]
+                for a, b in zip(f, f[1:] + f[:1]):
+                    if spot[a] != spot[b]:
+                        edges[spot[a], spot[b]] = edges.get((spot[a], spot[b]), 0) + 1
+                for i in range(1, len(f) - 1):
+                    vol += self.v[f[0]].dot(self.v[f[i]].cross(self.v[f[i + 1]]))
+            if vol < 0 and all(edges.get((b, a)) == n for (a, b), n in edges.items()):
+                turned += 1
+                for k in part:
+                    self.f[k] = self.f[k][::-1]
+        return turned
+
     def obj(self, name, smooth=38, parent=None):
+        self.f = [list(f) for f in self.f]
+        self.outward()
         me = bpy.data.meshes.new(name)
         me.from_pydata([tuple(p) for p in self.v], [], self.f)
         names = sorted(set(self.m))
@@ -254,6 +335,21 @@ def circle(c, n, r, seg, phase=0.0):
     sx = up.cross(n).normalized()
     sy = n.cross(sx)
     return [V(c) + (sx * math.cos(TAU * i / seg + phase) + sy * math.sin(TAU * i / seg + phase)) * r for i in range(seg)]
+
+
+def on(rings, u, v):
+    """Point and outward normal on a lofted surface: u runs round a ring 0..1, v along the rings 0..len-1."""
+    def at(u, v):
+        v = min(max(v, 0), len(rings) - 1)
+        r = min(int(v), len(rings) - 2)
+        out = []
+        for ring in (rings[r], rings[r + 1]):
+            k = (u % 1) * len(ring)
+            i = int(k) % len(ring)
+            out.append(V(ring[i]).lerp(V(ring[(i + 1) % len(ring)]), k - int(k)))
+        return out[0].lerp(out[1], v - r)
+    du, dv = at(u + .012, v) - at(u - .012, v), at(u, v + .06) - at(u, v - .06)
+    return at(u, v), du.cross(dv).normalized()
 
 
 def oval(c, rx, ry, seg=14, sq=2.0, tilt=0.0, wob=0.0, rng=None):
