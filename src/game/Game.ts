@@ -892,7 +892,8 @@ export class Game {
   saveBest() {
     const better = this.scoreV > this.best.score;
     this.best = { score: Math.max(this.best.score, Math.floor(this.scoreV)), day: Math.max(this.best.day, this.day) };
-    remember(BEST_KEY, this.best);
+    // the autopilot is nobody, and has no best to keep
+    if (!this.auto) remember(BEST_KEY, this.best);
     return better;
   }
 }
