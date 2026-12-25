@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.tools/
+*.local
+.DS_Store
+Thumbs.db
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Local captures from the play-test harness
+/shots/
+/.cache/
+.claude/settings.local.json
