@@ -116,6 +116,11 @@ export class Cuts {
     this.g.rig.shot(dt, this.pos.set(px, py, pz), this.look.set(lx, ly, lz), fov, roll, near);
   }
 
+  /** Upright, the card covers the foot of the page: 1 where what matters has to sit higher up. */
+  private get raised() {
+    return this.g.rig.upright ? 1 : 0;
+  }
+
   /** Her arm reaching from one point to another: the sleeve stretches, the hand does not. */
   private arm(seed = 1) {
     const root = new THREE.Group();
@@ -187,20 +192,29 @@ export class Cuts {
       t += dt;
       const sway = Math.sin(t * 0.21);
       // held upright, a phone gets it on two lines
-      const upright = g.rig.aspect < 0.8;
+      const page = g.rig.aspect;
+      const { upright } = g.rig;
       wide.visible = !upright;
       tall.visible = upright;
-      const fov = 42;
-      // as wide as the page allows, standing behind the third row with its feet lost in the roofs
-      const across = 2 * Math.hypot(back + 40, eye - 34) * Math.tan((fov * Math.PI) / 360) * g.rig.aspect;
-      wide.scale.setScalar(Math.min(4.9, (across * 0.86) / 39.5));
-      wide.scale.y *= 1.17;
-      wide.position.set(0, 9, -back);
-      tall.scale.setScalar((across * 0.88) / 19.5);
-      tall.position.set(0, 19, -back);
+      const [title, w, h, feet] = upright ? [tall, 19.55, 19.4, 19] : [wide, 39.05, 11, 9];
+      // Half of what the lens takes in from top to bottom, a metre away. On a very wide page it is a longer lens,
+      // or the picture would run past both ends of the city.
+      const half = Math.min(0.384, 0.806 / page);
+      const far = back + 40;
+      const below = (y: number) => Math.atan((eye - y) / far);
+      // It stands behind the third row with its feet lost in the roofs, and clear of the words. How much room they leave
+      // depends on the page, and on a phone that depends on the browser's own bars: so the camera tilts until it fits.
+      const from = Math.max(0.055, g.hud.notch);
+      const to = Math.min(upright ? from + Math.min(0.53, 0.86 * page) : 0.52, g.hud.words - 0.03);
+      const tilt = below(feet) + Math.atan((1 - 2 * to) * half);
+      const top = eye + far * Math.tan(Math.atan((1 - 2 * from) * half) - tilt);
+      const across = 2 * half * page * (far * Math.cos(tilt) + (eye - (feet + top) / 2) * Math.sin(tilt));
+      const size = Math.min(upright ? 9 : 4.9, (across * 0.87) / w, (top - feet) / h);
+      title.scale.set(size, size * (upright ? 1 : 1.17), size);
+      title.position.set(-0.275 * size, feet, -back);
       // (a tall screen usually gets a wider lens; not here)
-      const lens = fov - clamp((1 - g.rig.aspect) / 0.55) * 22;
-      this.cam(dt, sway * 9, eye + Math.sin(t * 0.31) * 1.6, 40, sway * 2, 12, -back, lens, sway * 0.012);
+      const lens = (Math.atan(half) * 360) / Math.PI - clamp((1 - page) / 0.55) * 22;
+      this.cam(dt, sway * 9, eye + Math.sin(t * 0.31) * 1.6, 40, sway * 2, eye - far * Math.tan(tilt), -back, lens, sway * 0.012);
       g.drift.set(0, 0, 0);
       g.aim(0, 0, -150);
       for (const car of cars) {
@@ -686,7 +700,7 @@ export class Cuts {
         g.juice.burst(0.8, 4);
         g.juice.hitstop(0.06);
       }
-      this.cam(dt, lerp(-0.45, 0.12, e), lerp(0.16, 0.08, e), lerp(2.5, 1.35, e), lerp(-0.5, -0.12, e), 0.02, 0, 50, 0.09);
+      this.cam(dt, lerp(-0.45, 0.12, e), lerp(0.16, 0.08, e), lerp(2.5, 1.35, e), lerp(-0.5, -0.12, e), 0.02 - 0.06 * this.raised, 0, 50, 0.09);
       g.drift.set(12 * (1 - k) * k, 0, -8 * (1 - k));
     }
     const bonus = Math.round(spare * 100) * g.day;
@@ -699,7 +713,7 @@ export class Cuts {
     while (t < 1.9 && !g.skip) {
       const dt = yield;
       t += dt;
-      this.cam(dt, 0.12 - t * 0.02, 0.08, 1.35 - t * 0.05, -0.12, 0.02, 0, 50, 0.09);
+      this.cam(dt, 0.12 - t * 0.02, 0.08, 1.35 - t * 0.05, -0.12, 0.02 - 0.06 * this.raised, 0, 50, 0.09);
       g.drift.set(0, 0, 0);
     }
     g.hud.clear();
@@ -757,7 +771,7 @@ export class Cuts {
       U.uBend.value.w = -p.s;
       const k = easeInOut(clamp(t / 1.5));
       const hy = g.zone.ground(p.s);
-      this.cam(dt, lerp(start.x, cx, k), lerp(start.y, hy + cy, k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
+      this.cam(dt, lerp(start.x, cx, k), lerp(start.y, hy + cy, k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35 - 0.41 * this.raised, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
       g.drift.set(0, 0, -v * 0.5);
       g.juice.late = smooth(0, 1.2, t) * 0.82;
       if (t > 0.45 && !shown) {

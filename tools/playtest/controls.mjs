@@ -130,11 +130,10 @@ const keyboard = session('keyboard', { width: 1280, height: 720 }, async ({ page
   check('sound and calm are remembered', (await label('mute')) === 'Sound off' && (await label('calm')) === 'Calm on');
 });
 
-const phone = session('phone', { width: 390, height: 844, mobile: true }, async ({ page, check, get, until, seen, empty }) => {
+const phone = session('phone', { width: 402, height: 654, mobile: true }, async ({ page, check, get, until, seen, empty }) => {
   const cdp = await page.createCDPSession();
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
-  const swipe = async (dx, dy) => {
-    const [x, y] = [200, 520];
+  const swipe = async (dx, dy, x = 200, y = 440) => {
     await touch('touchStart', [{ x, y }]);
     for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: x + (dx * i) / 4, y: y + (dy * i) / 4 }]);
     await touch('touchEnd', []);
@@ -162,9 +161,17 @@ const phone = session('phone', { width: 390, height: 844, mobile: true }, async 
   await swipe(180, 20);
   await wait(200);
   check('a long swipe is still one lane', (await get('g.player.lane')) === 1, await get('g.player.lane'));
-  await touch('touchStart', [{ x: 120, y: 560 }]);
-  for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: 120 + i * 20, y: 560 }]);
-  for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: 200, y: 560 - i * 20 }]);
+  // from the side of the screen a phone's browser would make a swipe mean "back"
+  await get(`(window.__kept = [], addEventListener('touchstart', (e) => window.__kept.push(e.defaultPrevented)), true)`);
+  await swipe(70, 4, 5);
+  await until('swipe right from the very edge', `g.player.lane === 2`, 500);
+  await swipe(-70, 4, 397);
+  await until('swipe left from the very edge', `g.player.lane === 1`, 500);
+  await swipe(0, 0);
+  check('the browser gets no swipe from the edge', (await get('String(window.__kept)')) === 'true,true,false', await get('String(window.__kept)'));
+  await touch('touchStart', [{ x: 120, y: 480 }]);
+  for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: 120 + i * 20, y: 480 }]);
+  for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: 200, y: 480 - i * 20 }]);
   await touch('touchEnd', []);
   await until('turning a corner is two moves', `g.player.lane === 2 && !g.player.grounded`, 400);
   await until('lands', `g.player.grounded`, 1500);

@@ -133,6 +133,9 @@ export class Hud {
   private shown = { score: -1, mult: 1, day: 0, x: -9, bar: -1 };
   private hinted: string | null = null;
   private pops: HTMLElement;
+  /** On the title, how far down the page a notch reaches, and where the words begin, from 0 to 1. Between them is room for the letters. */
+  notch = 0;
+  words = 1;
 
   constructor(readonly el: HTMLElement) {
     el.innerHTML = TEMPLATE;
@@ -167,6 +170,17 @@ export class Hud {
     });
     this.touch(matchMedia('(pointer: coarse)').matches);
     this.boil();
+    // the page changes size, and so do the words, with a best score or a slow font
+    const watch = new ResizeObserver(() => this.measure());
+    watch.observe(el);
+    watch.observe(this.q('.title'));
+  }
+
+  private measure() {
+    const top = this.q('.premise').getBoundingClientRect().top;
+    if (top <= 0) return;
+    this.notch = this.q('.top').offsetTop / this.el.clientHeight;
+    this.words = top / this.el.clientHeight;
   }
 
   private q<T extends Element = HTMLElement>(s: string): T {
@@ -282,8 +296,8 @@ export class Hud {
       // time goes where time is kept
       go([
         { transform: 'translate(-50%, 0) scale(.6)', opacity: 1, easing: 'cubic-bezier(.2,1.6,.4,1)' },
-        { transform: 'translate(-50%, -2vh) scale(1.15)', opacity: 1, offset: 0.22, easing: 'cubic-bezier(.7,0,.9,.6)' },
-        { transform: 'translate(-50%, -42vh) scale(.55)', opacity: 0.9 },
+        { transform: `translate(-50%, ${innerHeight * -0.02}px) scale(1.15)`, opacity: 1, offset: 0.22, easing: 'cubic-bezier(.7,0,.9,.6)' },
+        { transform: `translate(-50%, ${innerHeight * -0.42}px) scale(.55)`, opacity: 0.9 },
       ], 520);
       if (!still) this.q('.face').animate([{ transform: 'none' }, { transform: 'translateY(-.06em) scale(1.08)', offset: 0.3 }, { transform: 'none' }], { duration: 220, delay: 480 });
     } else if (kind === 'bad') {
@@ -325,6 +339,7 @@ export class Hud {
     if (!on) return;
     this.el.classList.remove('on', 'low');
     this.q('.best').textContent = best.score > 0 ? `Best ${count(best.score)}, day ${best.day}` : '';
+    this.measure();
   }
 
   paused(on: boolean) {
@@ -379,6 +394,7 @@ export class Hud {
     this.q('.verdict .word').textContent = word;
     this.q('.verdict .note').textContent = note;
     this.show('.result', true);
+    this.show('.hold', false);
     this.el.classList.toggle('over', kind === 'late');
   }
 
@@ -400,6 +416,7 @@ export class Hud {
   /** Back to a clean page, ready to run. */
   clear() {
     this.show('.result', false);
+    this.show('.hold', true);
     this.show('.title', false);
     this.hint(null);
     this.pops.replaceChildren();

@@ -16,6 +16,9 @@
   --stamp: #d9430a;
   --steel: #66747a;
   --edge: max(env(safe-area-inset-left), 1.6em);
+  --sky: max(env(safe-area-inset-top), 1.1em);
+  /* a hundredth of the height that can be seen: on a phone, vh also counts what is behind the browser's own bars */
+  --vh: 1vh;
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -23,8 +26,11 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  font: 400 clamp(11px, min(1.75vh, 2.5vw), 20px) / 1.15 Anton, Huangyou, 'Arial Narrow', sans-serif;
+  font: 400 clamp(min(11px, 3.1vw), min(1.75 * var(--vh), 2.5vw), 20px) / 1.15 Anton, Huangyou, 'Arial Narrow', sans-serif;
   color: var(--paper);
+}
+@supports (height: 1dvh) {
+  #ui { --vh: 1dvh; }
 }
 #ui [hidden] { display: none !important; }
 #ui .defs { position: absolute; width: 0; height: 0; }
@@ -49,7 +55,7 @@
 
 #ui .top {
   position: absolute;
-  top: max(env(safe-area-inset-top), 1.1em);
+  top: var(--sky);
   left: var(--edge);
   right: var(--edge);
   display: grid;
@@ -112,16 +118,16 @@
   will-change: transform, opacity;
 }
 #ui .slam .glyph {
-  font: 400 min(64vh, 88vw) / 0.9 Huangyou, sans-serif;
+  font: 400 min(64 * var(--vh), 88vw) / 0.9 Huangyou, sans-serif;
   color: var(--orange);
   filter: url(#rough);
 }
-#ui .slam .word { position: relative; font-size: min(12vh, 18vw); line-height: 0.8; margin-top: -0.12em; -webkit-text-stroke-width: 0.14em; }
+#ui .slam .word { position: relative; font-size: min(12 * var(--vh), 18vw); line-height: 0.8; margin-top: -0.12em; -webkit-text-stroke-width: 0.14em; }
 
 #ui .pop { position: absolute; white-space: nowrap; will-change: transform; }
 #ui .pop.good { left: 63%; font-size: 2.7em; color: var(--paper); transform-origin: 0 50%; }
 #ui .pop.time { left: 50%; top: 50%; font-size: 4em; color: var(--orange); }
-#ui .pop.bad { left: 50%; top: 2.75em; font-size: 4.6em; -webkit-text-stroke-width: 0.26em; }
+#ui .pop.bad { left: 50%; top: calc(max(env(safe-area-inset-top), 0.24em) + 2.5em); font-size: 4.6em; -webkit-text-stroke-width: 0.26em; }
 
 #ui .cap {
   display: inline-grid;
@@ -139,7 +145,7 @@
 #ui .hint {
   position: absolute;
   left: 50%;
-  bottom: 9vh;
+  bottom: calc(9 * var(--vh));
   translate: -50%;
   display: flex;
   align-items: center;
@@ -185,7 +191,7 @@
 
 #ui .switches {
   position: absolute;
-  right: calc(var(--edge) - 0.7em);
+  right: max(env(safe-area-inset-right), 0.9em);
   bottom: max(env(safe-area-inset-bottom), 0.9em);
   display: none;
   gap: 0.4em;
@@ -198,7 +204,7 @@
 
 #ui .title {
   position: absolute;
-  inset: auto 0 max(env(safe-area-inset-bottom), 7vh);
+  inset: auto 0 max(env(safe-area-inset-bottom), 7 * var(--vh));
   display: grid;
   justify-items: center;
   gap: 1.5em;
@@ -211,7 +217,7 @@
 #ui .legend .caps { display: inline-flex; gap: 0.2em; margin-left: 1.1em; }
 #ui .legend .caps:first-child { margin-left: 0; }
 #ui .legend .cap { font-size: 0.86em; }
-#ui .best { position: absolute; left: var(--edge); bottom: calc(-7vh + 1em); font-size: 1.6em; }
+#ui .best { position: absolute; left: var(--edge); bottom: calc(-7 * var(--vh) + 1em); font-size: 1.6em; }
 #ui .taps, #ui.touch .keys { display: none; }
 #ui.touch .taps { display: inline; }
 #ui.touch .legend.taps { display: block; max-width: 24em; padding: 0 1em; }
@@ -232,7 +238,7 @@
   grid-row: span 2;
   writing-mode: vertical-rl;
   white-space: nowrap;
-  font: 400 min(33vh, 21vw) / 1 Huangyou, sans-serif;
+  font: 400 min(33 * var(--vh), 21vw) / 1 Huangyou, sans-serif;
   color: var(--orange);
   filter: url(#rough);
 }
@@ -248,11 +254,13 @@
   width: 22em;
   padding: 2.6em 1.5em 1.3em;
   color: var(--ink);
-  background: radial-gradient(circle at 50% 1.35em, transparent 0.62em, var(--paper) 0.66em);
+  background: radial-gradient(circle at 50% 1.35em, transparent 0.58em, var(--ink) 0.62em 0.7em, var(--paper) 0.74em);
+  /* drawn like everything else, or it is lost on a pale wall */
+  box-shadow: 0 0 0 0.13em var(--ink), 0.4em 0.5em 0 0.06em var(--ink);
   rotate: 2.2deg;
   animation: dealt 0.24s 0.34s cubic-bezier(0.1, 0.8, 0.2, 1) both;
 }
-@keyframes dealt { from { transform: translate(60vw, 4vh) rotate(14deg); } }
+@keyframes dealt { from { transform: translate(60vw, calc(4 * var(--vh))) rotate(14deg); } }
 #ui .card header { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.35em; padding-bottom: 0.5em; border-bottom: 0.16em solid; }
 #ui .card header [lang] { font-size: 1.35em; }
 #ui .card li {
@@ -299,41 +307,53 @@
   gap: 0.6em;
   background: rgb(20 23 26 / 0.62);
 }
-#ui .pause h2 { font-size: 7em; line-height: 1.2; }
+#ui .pause h2 { font-size: min(7em, 17 * var(--vh)); line-height: 1.2; }
 #ui .pause button { font-size: 2.4em; }
 #ui .pause button:hover { color: var(--orange); }
+#ui.held :is(.slam, .pops, .hint) { visibility: hidden; }
 
-/* ---------------------------------------------------------------- phones held upright */
+/* ---------------------------------------------------------------- held upright */
 
-@media (max-aspect-ratio: 4/5) {
-  #ui .clock { font-size: 4em; }
-  #ui .line { width: 7.6em; }
+@media (orientation: portrait) {
+  #ui .clock { font-size: min(4em, 11vw); }
+  #ui .line { width: min(7.6em, 21vw); }
   #ui .day, #ui .score { font-size: 1.75em; }
   #ui .bar { width: 3.6em; }
-  #ui .pop.good { left: 58%; }
-  #ui .title { bottom: 11vh; }
+  #ui .pop.good { left: 61%; }
+  #ui .title { bottom: calc(11 * var(--vh)); }
   #ui .best { left: 0; right: 0; bottom: auto; position: static; }
   #ui .switches { left: 0; right: 0; justify-content: center; }
-  #ui .result { grid-template: auto auto 1fr / 1fr; justify-items: center; align-items: start; padding: 8em 1em max(env(safe-area-inset-bottom), 2em); gap: 1.4em; }
-  #ui .verdict { justify-self: center; grid-template-columns: auto; justify-items: center; text-align: center; gap: 0.3em; }
+  /* the verdict under the clock, the card at the foot of the page, and what happened in between */
+  #ui .result { grid-template: auto 1fr auto / 1fr; justify-items: center; align-items: end; padding: calc(var(--sky) + 5.6em) 1em max(env(safe-area-inset-bottom), 1.3em); gap: 1.1em; }
+  #ui .verdict { justify-self: center; gap: 0 1.1em; }
   #ui .result.fine .verdict { grid-template-rows: none; }
-  #ui .verdict .glyph { grid-row: auto; writing-mode: horizontal-tb; font-size: min(38vw, 20vh); }
+  #ui .verdict .glyph { writing-mode: horizontal-tb; font-size: min(27vw, 17 * var(--vh)); }
   #ui .verdict .word { font-size: 3.4em; }
-  #ui .result .press { align-self: end; }
+  #ui .verdict .note { max-width: 8.5em; text-wrap: balance; }
+  #ui .card { font-size: min(1em, 1.9 * var(--vh)); }
+  #ui .card .blank { display: none; }
+  #ui .card li { height: 2.05em; }
 }
 
 /* ---------------------------------------------------------------- phones held sideways */
 
-@media (max-height: 480px) {
-  #ui .title { bottom: 3.5vh; gap: 0.9em; }
-  #ui .best { bottom: 0; }
-  #ui .result { padding: 6.4em 6vw 1.4em; grid-template: 1fr auto / 1fr auto; gap: 0 2em; }
+@media (max-height: 480px) and (orientation: landscape) {
+  #ui .title { bottom: max(env(safe-area-inset-bottom), 3.5 * var(--vh)); gap: 0.9em; }
+  /* beside the big words, where there is room for them */
+  #ui .best { bottom: 2.5em; }
+  #ui.titled .switches { bottom: calc(max(env(safe-area-inset-bottom), 3.5 * var(--vh)) + 3.4em); }
+  #ui .result { padding: 6.4em max(var(--edge), 6vw) max(env(safe-area-inset-bottom), 1.2em); grid-template: 1fr auto / 1fr auto; gap: 0 2em; }
   #ui .verdict { align-self: start; }
-  #ui .verdict .glyph { font-size: 26vh; }
+  #ui .verdict .glyph { font-size: calc(26 * var(--vh)); }
   #ui .verdict .word { font-size: 4.4em; }
-  #ui .card { grid-row: span 2; align-self: start; padding: 2.3em 1.4em 0.9em; }
+  #ui .card { grid-row: span 2; align-self: start; padding: 2.1em 1.4em 0.8em; font-size: min(1em, 3.1 * var(--vh)); }
+  /* late: the clock and the verdict on the left, and the whole height of the page for the card */
+  #ui.over .top { grid-template-columns: auto; justify-content: start; padding-left: 1.4em; }
+  #ui.over :is(.where, .points) { display: none; }
+  #ui .result:not(.fine) .card { margin: -5.2em 0.6em 0 0; }
   #ui .card .blank { display: none; }
-  #ui .card li { height: 2em; }
+  #ui .card li { height: 1.75em; }
+  #ui .pause { padding-top: 5em; gap: 0.2em; }
   #ui .result .press { grid-column: 1; justify-self: start; margin-left: 0.6em; }
 }
 

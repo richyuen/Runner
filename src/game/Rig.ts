@@ -67,6 +67,10 @@ export class Rig {
   private time = 0;
   /** Screen shape: below 1 on phones held upright. */
   aspect = 16 / 9;
+  /** Taller than wide, which is also where the overlay changes its layout. */
+  get upright() {
+    return this.aspect <= 1;
+  }
 
   constructor(private juice: Juice) {}
 

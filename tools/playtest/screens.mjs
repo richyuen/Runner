@@ -24,12 +24,21 @@ const SCREENS = {
   ontime: ['zone=office&day=4&auto&seed=7', async (p) => { await history(p); await until(p, 'run'); await until(p, 'cut'); await step(p, 1.0); await rest(1300); }],
   late: ['zone=bus&day=4&seed=7', async (p) => { await history(p); await step(p, 2); await p.evaluate(() => (window.__game.left = 0.2)); await until(p, 'late'); await step(p, 2.6); await rest(1400); }],
 };
-const SIZES = { wide: [1280, 720], tall: [390, 844], flat: [844, 390] };
+/** Width, height, and the edges a notch or the home bar takes: left, top, right, bottom. Safari's own bars leave a phone much less than its whole screen. */
+const SIZES = {
+  wide: [1280, 720],
+  phone: [402, 654],
+  small: [375, 553],
+  whole: [390, 844, 0, 59, 0, 34],
+  flat: [844, 330, 59, 0, 59, 21],
+};
 const names = only ? only.split(',') : Object.keys(SCREENS);
 
-await Promise.all(Object.entries(SIZES).map(async ([size, [width, height]]) => {
+await Promise.all(Object.entries(SIZES).map(async ([size, [width, height, left = 0, top = 0, right = 0, bottom = 0]]) => {
   const { browser, page, errors } = await launch({ width, height, mobile: size !== 'wide' });
   try {
+    const cdp = await page.createCDPSession();
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left, top, right, bottom } });
     for (const n of names) {
       const [query, go] = SCREENS[n];
       await open(page, `http://localhost:5180/?manual&${query}`);
@@ -46,7 +55,7 @@ await Promise.all(Object.entries(SIZES).map(async ([size, [width, height]]) => {
   }
 }));
 // one sheet per size
-for (const [size, cols] of [['wide', 2], ['tall', 4], ['flat', 2]]) {
+for (const [size, cols] of [['wide', 2], ['phone', 4], ['small', 4], ['whole', 4], ['flat', 2]]) {
   const files = names.map((n) => path.join(out, `${size}-${n}.png`)).filter((f) => fs.existsSync(f));
   if (files.length < 2) continue;
   const n = files.length;

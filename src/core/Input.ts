@@ -8,6 +8,8 @@ const KEYS: Record<string, Action> = {
 /** How far a finger goes, in pixels, before it means something, and before it has clearly turned a corner. */
 const SWIPE = 22;
 const CORNER = 40;
+/** How close to the side of the screen a browser may take a swipe for its own. */
+const SIDE = 30;
 
 /** Keyboard, swipe and gamepad, all reduced to one stream of discrete actions. */
 export class Input {
@@ -33,6 +35,11 @@ export class Input {
     // Buttons in the overlay count as a gesture too. Not every browser lets sound start from the same event:
     // phones may want the finger to have left the glass
     for (const e of ['pointerup', 'touchend', 'click']) addEventListener(e, () => this.onGesture());
+    // Safari takes a swipe in from the side to mean "back", and would leave the game in the middle of a run
+    el.addEventListener('touchstart', (e) => {
+      const at = e.changedTouches[0]!.clientX;
+      if (e.cancelable && (at < SIDE || at > innerWidth - SIDE)) e.preventDefault();
+    }, { passive: false });
     let id = -1;
     let x = 0;
     let y = 0;

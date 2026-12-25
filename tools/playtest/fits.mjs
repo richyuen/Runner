@@ -1,0 +1,146 @@
+// Whether every screen fits the page, at the sizes browsers really leave: nothing cut off, and nothing on top of anything else.
+//   node tools/playtest/fits.mjs [baseUrl]
+import { launch, open } from './browser.mjs';
+
+const base = process.argv[2] ?? 'http://localhost:5180/';
+/** Width and height, then the edges that a notch or the home bar takes: left, top, right, bottom. A phone's browser keeps a good part of the screen for itself. */
+const PHONES = {
+  'iPhone, Safari': [402, 654],
+  'iPhone, sideways': [874, 340, 62, 0, 62, 21],
+  'iPhone, whole screen': [402, 874, 0, 62, 0, 34],
+  'large iPhone': [440, 736],
+  'small iPhone': [375, 553],
+  'small iPhone, sideways': [667, 310],
+  'Android, Chrome': [412, 785],
+  'small Android': [360, 600],
+  'small Android, sideways': [640, 300],
+  'folding phone, shut': [344, 764],
+  'folding phone, open': [690, 760],
+  'smallest phone': [320, 454],
+  tablet: [820, 1106],
+  'tablet, sideways': [1180, 746],
+};
+const COMPUTERS = {
+  desktop: [1920, 969],
+  laptop: [1280, 600],
+  wide: [2560, 1080],
+  'very wide': [3440, 1300],
+  'narrow window': [700, 900],
+  'square window': [900, 900],
+  'low window': [1000, 420],
+};
+
+/** Runs in the page: puts each screen up in turn with the longest things it may have to say, and measures. Returns what is wrong. */
+async function measure([left = 0, top = 0, right = 0, bottom = 0]) {
+  const g = window.__game;
+  const { hud } = g;
+  const best = Object.assign(g.best, { score: 1234567, day: 23 });
+  const week = Array.from({ length: 6 }, (_, i) => ({ day: 18 + i, spare: 24.31 - i * 3 }));
+  const late = { days: [...week.slice(1), { day: 23, spare: null }], day: 23, dist: 23456, score: best.score, best: best.score, better: true, where: 'Day 23 ended 128 m from the time clock.' };
+  const running = () => {
+    hud.clear();
+    hud.clock(28.4, false);
+    hud.score(best.score, 16, 23, 0.6);
+  };
+  const top3 = ['.clock', '.where', '.points'];
+  const screens = {
+    title: [() => hud.title(true, best), ['.premise', '.press', '.legend', '.best', '.switches button']],
+    run: [() => (running(), hud.hint('left')), [...top3, '.hint', '.hold svg']],
+    low: [() => (running(), hud.clock(8.4, false), hud.pop('−2.5', 'bad')), [...top3, '.count', '.pop']],
+    praise: [() => (running(), hud.pop('Late jump'), hud.pop('Close'), hud.pop('+1.0', 'time')), [...top3, '.pop']],
+    paused: [() => (running(), hud.paused(true)), [...top3, '.pause h2', '.pause button', '.switches button']],
+    'on time': [() => (running(), hud.onTime(week, 24.9, 298765, best.score)), [...top3, '.verdict .glyph', '.verdict .word', '.verdict .note', '.card']],
+    late: [() => (running(), hud.clock(0, false), hud.late(late)), ['.clock', '.verdict .glyph', '.verdict .word', '.verdict .note', '.card', '.result .press']],
+  };
+  const wrong = [];
+  const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+  for (const [name, [go, parts]] of Object.entries(screens)) {
+    hud.paused(false);
+    go();
+    await frame();
+    for (const a of document.getAnimations()) {
+      // where things come to rest; what flies past is caught at its largest
+      a.pause();
+      a.currentTime = a.effect.target?.classList.contains('pop') ? 130 : Math.min(2000, a.effect.getComputedTiming().endTime);
+    }
+    const boxes = [];
+    for (const sel of parts) {
+      for (const e of hud.el.querySelectorAll(sel)) {
+        const r = e.getBoundingClientRect();
+        if (!r.width || !r.height || getComputedStyle(e).visibility !== 'visible') continue;
+        // words are only as wide as they are, whatever their box
+        const words = document.createRange();
+        words.selectNodeContents(e);
+        const w = e.matches('p, h2, .note, .word') ? words.getBoundingClientRect() : r;
+        boxes.push([sel, w.left, r.top, w.right, r.bottom]);
+      }
+    }
+    if (name === 'title') {
+      // the letters are part of the picture: look for orange in it, wherever the camera has swung to
+      const view = document.getElementById('view');
+      const c = new OffscreenCanvas(innerWidth, innerHeight).getContext('2d', { willReadFrequently: true });
+      const [w, h] = [innerWidth, innerHeight];
+      for (const s of [7.5, 15]) {
+        for (let i = 0; i < s * 20; i++) g.update(0.05);
+        g.draw();
+        c.drawImage(view, 0, 0, w, h);
+        const px = c.getImageData(0, 0, w, h).data;
+        const box = [w, h, 0, 0];
+        for (let y = 0; y < h; y++) {
+          for (let x = 0, run = 0; x < w; x++) {
+            const i = (y * w + x) * 4;
+            run = px[i] > 200 && px[i + 1] > 60 && px[i + 1] < 140 && px[i + 2] < 90 ? run + 1 : 0;
+            if (run > w * 0.02) box.splice(0, 4, Math.min(box[0], x - run), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y));
+          }
+        }
+        // what is off the page cannot be seen, so letters that go right up to an edge have been cut off by it
+        const gap = Math.min(box[0], box[1], w - 1 - box[2], h - 1 - box[3]);
+        if (gap < 4) wrong.push('title: the letters are cut off by the edge of the page');
+        if (box[2] - box[0] < w * 0.4) wrong.push(`title: the letters are only ${Math.round(((box[2] - box[0]) / w) * 100)}% of the page wide`);
+        boxes.push(['the letters', ...box]);
+      }
+    }
+    // hand-drawn edges and tilted paper may stray a little
+    const give = 5;
+    for (const [i, [a, x0, y0, x1, y1]] of boxes.entries()) {
+      const out = Math.max(left - x0, top - y0, x1 - innerWidth + right, y1 - innerHeight + bottom);
+      if (out > give) wrong.push(`${name}: ${a}, ${Math.round(out)} px off the page`);
+      for (const [b, u0, v0, u1, v1] of boxes.slice(i + 1)) {
+        const over = Math.min(x1, u1) - Math.max(x0, u0);
+        const deep = Math.min(y1, v1) - Math.max(y0, v0);
+        if (a !== b && over > give && deep > give) wrong.push(`${name}: ${a} and ${b}, overlapping by ${Math.round(over)} x ${Math.round(deep)} px`);
+      }
+    }
+  }
+  hud.paused(false);
+  hud.clear();
+  return [...new Set(wrong)];
+}
+
+const table = [];
+await Promise.all(
+  [PHONES, COMPUTERS].map(async (sizes) => {
+    const mobile = sizes === PHONES;
+    const [[width, height]] = Object.values(sizes);
+    const { browser, page, errors } = await launch({ width, height, mobile });
+    try {
+      const cdp = await page.createCDPSession();
+      await open(page, `${base}?dev&manual&seed=5`);
+      for (const [name, [w, h, left = 0, top = 0, right = 0, bottom = 0]] of Object.entries(sizes)) {
+        await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
+        await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left, top, right, bottom } });
+        await page.waitForFunction((x, y) => innerWidth === x && innerHeight === y, {}, w, h);
+        const wrong = await page.evaluate(measure, [left, top, right, bottom]);
+        for (const what of wrong) table.push({ page: `${name} ${w}x${h}`, wrong: what });
+      }
+    } catch (e) {
+      table.push({ page: mobile ? 'phones' : 'computers', wrong: e.message.split('\n')[0] });
+    } finally {
+      for (const e of new Set(errors)) if (!/404|X3595/.test(e)) table.push({ page: mobile ? 'phones' : 'computers', wrong: e.slice(0, 160) });
+      await browser.close();
+    }
+  }),
+);
+if (table.length) console.table(table);
+console.log(`${Object.keys({ ...PHONES, ...COMPUTERS }).length} page sizes, 7 screens each: ${table.length ? `${table.length} things do not fit` : 'everything fits'}`);
+process.exit(table.length ? 1 : 0);
