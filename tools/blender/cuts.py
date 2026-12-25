@@ -225,20 +225,6 @@ def arm():
 arm()
 
 
-def brush():
-    B = MB()
-    B.rbox((0, -.030, 0), (.013, .110, .010), 'orange', .003)
-    B.cyl((0, .020, 0), (0, .070, 0), .0040, .0045, 8, 'orange')
-    B.box((0, .085, .010), (.012, .030, .018), 'paper')
-    # more foam than anybody has time for: the lips are at the origin of the bristles
-    for x, y, z, r in ((.001, .064, -.002, .0070), (-.007, .066, -.005, .0058), (.008, .066, -.006, .0062), (-.002, .067, -.011, .0066), (.006, .069, -.014, .0046), (-.009, .069, -.013, .0042)):
-        B.ellipsoid((x, y, z), r, 'paper', 12, 8)
-    reg(B, 'brush')
-
-
-brush()
-
-
 # -- doors ------------------------------------------------------------------------------------------------
 def busdoor():
     """The kerb-side doorway of the bus, folded open, with all the light in the world inside."""

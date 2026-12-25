@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const kits = ['runner', 'people', 'street', 'transit', 'office', 'cuts'];
+const kits = ['runner', 'face', 'people', 'street', 'transit', 'office', 'cuts'];
 const pick = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 
 function findBlender() {

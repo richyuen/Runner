@@ -10,8 +10,6 @@ import type { ZoneId } from './zones';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FORWARD = V(0, 0, -1);
-/** Where the brush goes in, on the model as it was built: she faces -z. */
-const MOUTH = { x: -0.012, y: 1.419, z: -0.108 };
 
 interface Lead {
   until: number;
@@ -21,6 +19,8 @@ interface Lead {
   look: [number, number, number];
   fov: number;
   roll?: number;
+  /** Measured from her head instead, for getting right up to her. */
+  close?: boolean;
 }
 
 /** Quick angles over the clear run-in of each zone, before the camera drops in behind her. */
@@ -33,14 +33,17 @@ const LEADS: Partial<Record<ZoneId, Lead[]>> = {
     { until: 0.3, pos: [-0.95, 0.42, -1.3], look: [0, 0.42, -0.3], fov: 52, roll: -0.1 },
     { until: 0.66, pos: [0.9, 0.7, -2.7], to: [0.7, 0.9, -2.1], look: [0, 1.05, 0], fov: 60, roll: 0.1 },
   ],
-  bus: [{ until: 0.36, pos: [0.35, 1.3, -2.6], to: [0.2, 1.35, -1.8], look: [0, 1.25, 0], fov: 66, roll: -0.12 }],
+  bus: [{ until: 0.4, pos: [0.27, 0.03, -1.0], to: [0.17, 0.05, -0.66], look: [0.02, 0.1, 0], fov: 44, roll: -0.14, close: true }],
   station: [{ until: 0.34, pos: [2.9, 0.7, -1.2], to: [2.7, 0.8, 0.2], look: [0, 1.0, -0.6], fov: 60, roll: 0.06 }],
-  train: [{ until: 0.38, pos: [-0.4, 1.25, -2.7], to: [-0.2, 1.4, -1.7], look: [0, 1.3, 0], fov: 68, roll: 0.14 }],
+  train: [{ until: 0.4, pos: [-0.3, 0.02, -1.0], to: [-0.2, 0.04, -0.66], look: [-0.02, 0.1, 0], fov: 44, roll: 0.16, close: true }],
   office: [
     { until: 0.3, pos: [0.5, 0.5, -3.0], to: [0.4, 0.7, -2.2], look: [0, 1.1, 0], fov: 64, roll: -0.1 },
     { until: 0.58, pos: [-3.0, 1.1, -0.6], to: [-2.8, 1.1, 0.4], look: [0, 1.0, -0.4], fov: 58 },
   ],
 };
+
+/** Which side of her those leave free, for the zone's name. */
+export const BESIDE: Record<ZoneId, 'left' | 'right'> = { street: 'right', bike: 'right', bus: 'left', station: 'right', train: 'right', office: 'left' };
 
 /** The smash cuts between zones, each a little film of under two seconds. Any key skips. */
 export class Cuts {
@@ -48,6 +51,7 @@ export class Cuts {
   private solid: InkMaterial[] = [];
   private pos = V();
   private look = V();
+  private eye = V();
   /** By how much the last shot overran its beat, for the next one to make up. */
   private over = 0;
 
@@ -74,6 +78,8 @@ export class Cuts {
       m.shadow.dispose();
     }
     this.solid.length = 0;
+    this.g.hero.face('plain');
+    this.g.hero.hat();
   }
 
   /** Clear the floor for a staged scene. `span` is how much of it the sun's shadows need to cover. */
@@ -116,7 +122,7 @@ export class Cuts {
     this.g.rig.shot(dt, this.pos.set(px, py, pz), this.look.set(lx, ly, lz), fov, roll, near);
   }
 
-  /** Upright, the card covers the foot of the page: 1 where what matters has to sit higher up. */
+  /** Upright, the words and the card are at the foot of the page: 1 where what matters has to sit higher up. */
   private get raised() {
     return this.g.rig.upright ? 1 : 0;
   }
@@ -157,10 +163,12 @@ export class Cuts {
     const from = i ? list[i - 1]!.until : 0;
     const k = clamp((t - from) / (l.until - from));
     const p = g.player;
-    const y = g.zone.ground(p.s);
+    const o = this.eye.set(p.x, g.zone.ground(p.s), -p.s);
+    if (l.close) g.hero.head.getWorldPosition(o);
     const a = l.pos;
     const b = l.to ?? l.pos;
-    this.cam(dt, p.x + lerp(a[0], b[0], k), y + lerp(a[1], b[1], k), -p.s + lerp(a[2], b[2], k), p.x + l.look[0], y + l.look[1], -p.s + l.look[2], l.fov, l.roll ?? 0);
+    const down = l.close ? this.raised * 0.1 : 0;
+    this.cam(dt, o.x + lerp(a[0], b[0], k), o.y + lerp(a[1], b[1], k), o.z + lerp(a[2], b[2], k), o.x + l.look[0], o.y + l.look[1] - down, o.z + l.look[2], l.fov, l.roll ?? 0, l.close ? 0.05 : undefined);
     return true;
   }
 
@@ -237,9 +245,9 @@ export class Cuts {
     this.over = 0;
     if (!g.skip) {
       g.audio.section('rush', Math.min(6, g.day - 1), quick ? 8 : 0);
-      yield* this.face((quick ? 1 : 1.5) * BEAT);
+      yield* this.face(quick ? 1 : 2, quick ? 1 : 1.5);
     }
-    if (!g.skip) yield* this.stairwell((quick ? 3.5 : 4.5) * BEAT);
+    if (!g.skip) yield* this.stairwell(2.5 * BEAT);
     if (!g.skip) yield* this.door((quick ? 1.5 : 2) * BEAT);
     this.strike();
     g.hero.root.visible = g.hero.scarf.mesh.visible = true;
@@ -270,7 +278,7 @@ export class Cuts {
     const hit = V(0.02, 0.205, 0.0);
     arm.root.visible = false;
     g.hud.clock(g.left, false);
-    g.hud.slam('起', 'Up', 0.55);
+    g.hud.slam('起', 'Up', 'left', 0.55);
     g.sfx('bell', 1);
     g.aim(0, 0, 0);
     let t = 0;
@@ -302,33 +310,68 @@ export class Cuts {
     }
   }
 
-  private *face(dur: number): Script {
+  /** Her teeth, a beat for each side. Then the hat comes down, and there she is. */
+  private *face(sides: number, calm: number): Script {
     const g = this.g;
-    this.stage('bedroom', 1.6);
+    const h = g.hero;
+    this.stage('bathroom', 1.6);
     this.cast('idle', 0, 0, 0, Math.PI);
-    // teeth, hat and rucksack, all at once
-    const brush = this.prop('brush', 0.99);
-    // the corner of her mouth, in the bones' own space
-    const { skeleton } = g.hero.mesh;
-    const corner = V(MOUTH.x, MOUTH.y, MOUTH.z).applyMatrix4(skeleton.boneInverses[skeleton.bones.indexOf(g.hero.head as THREE.Bone)]!);
-    const mouth = V();
-    g.sfx('cut');
-    g.juice.burst(0.75, 2.2);
+    const m = V();
     let t = this.over;
-    while (t < dur && !g.skip) {
-      const dt = yield;
-      t += dt;
-      const k = easeOut(t / dur, 4);
-      g.hero.root.position.y = Math.sin(Math.floor(t * 40) * 2.1) * 0.008;
-      g.hero.update(dt, V(0, 0, -1));
-      g.hero.head.updateWorldMatrix(true, false);
-      g.hero.head.localToWorld(mouth.copy(corner));
-      brush.rotation.set(0, Math.PI * 0.30, 0.16);
-      brush.position.set(0, 0, 0.068 + Math.sin(t * 62) * 0.007).applyEuler(brush.rotation).add(mouth);
-      this.cam(dt, 0.12, 1.46, lerp(1.9, 0.92, k), 0, 1.47, 0, lerp(62, 36, k), 0.14 - k * 0.06);
-      g.drift.set(0, 0, -10 * (1 - k));
+    for (let n = 0; n <= sides && !g.skip; n++) {
+      const brushing = n < sides;
+      const s = n % 2 ? -1 : 1;
+      const dur = (brushing ? 1 : calm) * BEAT;
+      const drop = 0.1;
+      let landed = false;
+      g.fresh = true;
+      g.sfx('cut');
+      if (brushing) {
+        g.sfx('brush');
+        g.juice.burst(0.7, 5);
+      }
+      while (t < dur && !g.skip) {
+        const dt = yield;
+        t += dt;
+        // drawn at 24 pictures a second, like the rest of her
+        const q = Math.floor(t * 24) / 24;
+        const k = clamp(t / dur);
+        h.root.position.y = brushing && !g.juice.calm ? Math.sin(Math.floor(t * 40) * 2.1) * 0.003 : 0;
+        h.update(dt, V(0, 0, -1));
+        h.head.parent!.quaternion.identity();
+        if (brushing) {
+          const stroke = Math.sin((q / BEAT) * 2 * TAU);
+          h.face('brush', easeOut(clamp(q / 0.09), 2) * (0.9 + 0.12 * stroke), s);
+          h.hat(Infinity);
+          h.head.rotation.set(0.03 * stroke, 0, 0.05 * stroke * s);
+        } else {
+          const since = q - drop;
+          const settle = since > 0 ? Math.exp(-since * 13) * Math.cos(since * 30) : 0;
+          h.face('plain');
+          h.hat(0.3 * (1 - easeIn(clamp(q / drop), 1.6)), 1 - 0.2 * settle);
+          h.head.rotation.set(since > 0 ? -0.2 * Math.exp(-since * 9) : 0, 0, 0);
+          if (since > 0 && !landed) {
+            landed = true;
+            g.sfx('land', 0.7, 1.3);
+            g.juice.shake(0.35);
+          }
+        }
+        h.root.updateMatrixWorld(true);
+        h.head.getWorldPosition(m);
+        if (brushing) {
+          const d = lerp(0.4, 0.3, easeOut(k, 3)) + 0.05 * this.raised;
+          const turn = 0.45 * s;
+          this.cam(dt, m.x - Math.sin(turn) * d, m.y + 0.02, m.z + Math.cos(turn) * d, m.x - 0.035 * s, m.y + 0.074 + 0.02 * this.raised, m.z + 0.02, 39, (0.36 + 0.05 * (1 - k)) * s, 0.05);
+        } else {
+          // wide enough to see it coming, and then all the way in
+          const e = easeInOut(clamp((t - 0.06) / 0.24));
+          this.cam(dt, m.x, m.y + 0.07, m.z + lerp(0.95, 0.6, e) - 0.04 * k, m.x, m.y + lerp(0.165, 0.105, e), m.z, 32, 0.06 * (1 - e), 0.05);
+        }
+        g.drift.set(0, 0, brushing ? -6 * (1 - k) : 0);
+      }
+      t -= dur;
     }
-    this.over = t - dur;
+    this.over = t;
   }
 
   private *stairwell(dur: number): Script {
@@ -359,7 +402,7 @@ export class Cuts {
       const dt = yield;
       t += dt;
       const k = t / dur;
-      const a = 4 * N - 1.2 - 13 * k - 1.6 * k * k;
+      const a = 4 * N - 1.2 - dur * (10.4 * k + 1.3 * k * k);
       at(a, p);
       at(a - 0.08, q);
       const h = g.hero;

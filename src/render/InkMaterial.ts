@@ -4,6 +4,8 @@ import { PAL, U } from './uniforms';
 export interface InkOptions {
   /** Pulls trailing vertices into streaks along uSmear. For the hero. */
   smear?: boolean;
+  /** Painted wet in wet, with washes of colour of its own, and a cheek that can be pulled about. For her face. */
+  face?: boolean;
   /** Per-instance lean and jostle, growing with height. For people. */
   crowd?: boolean;
   /** Gentle flutter growing with height or distance from the hinge. For trees and washing. */
@@ -34,6 +36,12 @@ uniform float uShadowTexel;
 #ifdef CROWD
   uniform vec3 uSway;
 #endif
+#ifdef FACE
+  attribute vec3 aWash;
+  attribute vec3 aPull;
+  uniform float uPull;
+  varying vec3 vWash;
+#endif
 #ifdef SMEAR
   uniform vec3 uSmear;
   uniform vec3 uSmearC;
@@ -53,6 +61,10 @@ void main() {
   vec3 objectNormal = normal;
   vOPos = position;
   vON = normal;
+  #ifdef FACE
+    transformed += aPull * uPull;
+    vWash = aWash;
+  #endif
   #include <skinbase_vertex>
   #include <skinnormal_vertex>
   #include <skinning_vertex>
@@ -121,8 +133,13 @@ void main() {
   #else
     vFlag = inst.w;
   #endif
-  vId = aPal + 64.0 * floor(inst.x * 15.0) - (vCol.a > 5.5 ? 1.0 : 0.0);
+  vId = aPal + 64.0 * floor(inst.x * 15.0) - max(vCol.a - 5.0, 0.0);
   gl_Position = projectionMatrix * mv;
+  #if defined(FACE) && !defined(DEPTH)
+    // a line too fine to draw from here would break up into dots: it is left out, all of it at once
+    float off = distance((modelMatrix * vec4(0.0, 1.48, -0.07, 1.0)).xyz, cameraPosition);
+    if (aWash.z < 0.0 && -0.001 * aWash.z < 0.9 * uThin * off) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+  #endif
 }
 `;
 
@@ -156,6 +173,10 @@ flat varying vec4 vCol;
 flat varying float vId;
 flat varying vec4 vInst;
 flat varying float vFlag;
+#ifdef FACE
+  uniform vec4 uBlush;
+  varying vec3 vWash;
+#endif
 // how ragged the edge of a shadow is on anything upright, in pixels: cloth and skin want a surer hand
 #ifdef SMEAR
   #define BRISTLE 3.5
@@ -235,7 +256,7 @@ float marks(vec2 uv, float want, float gap, float reach, float weight, uint seed
   float j = floor(v);
   float t = v - j;
   vec4 q = dice(id + uint(int(j)) * 7919u);
-  if (q.x > want) return 0.0;
+  if (q.x >= want) return 0.0;
   float press = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.5, 1.0, t));
   float mid = 0.5 + (q.y - 0.5) * 0.5 + (t - 0.5) * (q.z - 0.5) * 0.45;
   float d = abs(u - k - mid) * S / w;
@@ -250,7 +271,12 @@ void main() {
   vec2 suv = flatUp ? vOPos.xz : (an.x > an.z ? vOPos.zy : vOPos.xy);
   suv += vInst.x * 7.31;
 
-  vec4 wash = texture2D(uNoise, suv * 0.11);
+  #ifdef SMEAR
+    // she is painted in one go: where front, side and top meet, the grain would change and show as a patch
+    vec4 wash = texture2D(uNoise, vec2(vOPos.x + vOPos.z, vOPos.y) * 0.11 + 0.31);
+  #else
+    vec4 wash = texture2D(uNoise, suv * 0.11);
+  #endif
   float fine = texture2D(uNoise, suv * 0.9).g;
 
   // Light in two flat tones, cut with a knife rather than blended
@@ -270,6 +296,20 @@ void main() {
   bool glass = vCol.a > 2.5 && vCol.a < 3.5;
   bool signal = vCol.a > 3.5 && vCol.a < 4.5;
   bool skin = vCol.a > 4.5 && vCol.a < 5.5;
+  // On her skin one tone runs into the next, and only the pen has an edge. The hat throws a shadow, but never one to hide in
+  bool hers = vCol.a > 1.1 && vCol.a < 1.4;
+  #ifdef FACE
+    bool flesh = vCol.a > 0.5;
+    hers = true;
+  #endif
+  if (hers) {
+    base = vCol.rgb * mix(1.0, 0.82 + 0.36 * wash.r, 0.35);
+    lit = smoothstep(-0.40, 0.62, ndl + (fine - 0.5) * 0.10) * (0.62 + 0.38 * sun);
+  }
+  #ifdef FACE
+    if (flesh) base = mix(base, uBlush.rgb, vWash.x);
+    lit *= 1.0 - 0.8 * vWash.y;
+  #endif
   vec3 V = normalize(vWPos - cameraPosition);
   float sheen = 0.0;
   float rim = 0.0;
@@ -320,6 +360,10 @@ void main() {
   vec3 shade = uShade * (0.88 + 0.24 * N.y);
   if (accent) shade = mix(shade, vec3(0.80, 0.76, 0.78), 0.55);
   vec3 sunCol = accent ? mix(uLit, vec3(1.02, 0.99, 0.95), 0.7) : uLit;
+  if (hers) {
+    shade = mix(shade, vec3(0.62, 0.62, 0.62), 0.5);
+    sunCol = mix(sunCol, vec3(1.0, 0.98, 0.95), 0.7);
+  }
   vec3 col = base * mix(shade, sunCol, lit) + uBounce * (0.4 - 0.4 * N.y);
 
   // Tone is built up from pen strokes: a few long ones, then finer ones between them as it gets darker
@@ -334,6 +378,19 @@ void main() {
   float patches = smoothstep(0.30, 0.72, texture2D(uNoise, suv * 0.23 + 0.5).r);
   float want = fleck ? 0.0 : dark * mix(0.55, 1.35, patches) * (N.y < -0.5 ? 0.62 : 1.0);
   float reach = flatUp ? 60.0 : 30.0;
+  #ifdef FACE
+    // on skin the pen follows the jaw, in short strokes, and only where the light does not reach
+    float side = sign(vOPos.x);
+    float round = atan(vOPos.x, -vOPos.z);
+    huv = mat2(0.86, 0.51 * side, -0.51 * side, 0.86) * vec2(round * 0.085, vOPos.y);
+    // and it keeps to the cheeks and the jaw: nobody scribbles over a nose
+    want = flesh ? clamp((0.62 - lit) * 1.1 + vWash.z * 0.25 - 0.12, 0.0, 0.62) * mix(0.3, 1.0, smoothstep(0.25, 0.85, abs(round))) : max(vWash.z, 0.0) * 0.6;
+    reach = 13.0;
+    if (!flesh) {
+      huv = vec2(atan(vOPos.x, 0.02 - vOPos.z) * 0.1, vOPos.y);
+      reach = 44.0;
+    }
+  #endif
   float strokes = marks(huv, want, 5.0, reach, 0.95, 11u);
   strokes = max(strokes, marks(huv + 3.7, want * 1.7 - 0.62, 3.0, reach, 0.85, 97u));
   // On near-black paint the pen turns to a scratch of light, like scraperboard
@@ -378,6 +435,7 @@ export class InkMaterial extends THREE.ShaderMaterial {
   constructor(o: InkOptions = {}) {
     const defines: Record<string, string> = {};
     if (o.smear) defines.SMEAR = '';
+    if (o.face) defines.FACE = '';
     if (o.crowd) defines.CROWD = '';
     if (o.wind) defines.WIND = '';
     if (o.thin) defines.THIN = '';

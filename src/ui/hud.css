@@ -110,19 +110,22 @@
 
 #ui .slam {
   position: absolute;
-  inset: 0;
+  inset: 0 58% 0 0;
   display: grid;
   place-content: center;
   justify-items: center;
   opacity: 0;
   will-change: transform, opacity;
+  /* it comes in from the edge of the page, and so never crosses her face */
+  transform-origin: 100% 50%;
 }
+#ui .slam.right { inset: 0 0 0 58%; transform-origin: 0 50%; }
 #ui .slam .glyph {
-  font: 400 min(64 * var(--vh), 88vw) / 0.9 Huangyou, sans-serif;
+  font: 400 min(64 * var(--vh), 37vw) / 0.9 Huangyou, sans-serif;
   color: var(--orange);
   filter: url(#rough);
 }
-#ui .slam .word { position: relative; font-size: min(12 * var(--vh), 18vw); line-height: 0.8; margin-top: -0.12em; -webkit-text-stroke-width: 0.14em; }
+#ui .slam .word { position: relative; font-size: min(12 * var(--vh), 10vw); line-height: 0.8; margin-top: -0.12em; -webkit-text-stroke-width: 0.14em; }
 
 #ui .pop { position: absolute; white-space: nowrap; will-change: transform; }
 #ui .pop.good { left: 63%; font-size: 2.7em; color: var(--paper); transform-origin: 0 50%; }
@@ -319,6 +322,9 @@
   #ui .line { width: min(7.6em, 21vw); }
   #ui .day, #ui .score { font-size: 1.75em; }
   #ui .bar { width: 3.6em; }
+  #ui :is(.slam, .slam.right) { inset: calc(60 * var(--vh)) 0 env(safe-area-inset-bottom); transform-origin: 50% 0; }
+  #ui .slam .glyph { font-size: min(33 * var(--vh), 80vw); }
+  #ui .slam .word { font-size: min(10 * var(--vh), 18vw); }
   #ui .pop.good { left: 61%; }
   #ui .title { bottom: calc(11 * var(--vh)); }
   #ui .best { left: 0; right: 0; bottom: auto; position: static; }

@@ -131,8 +131,8 @@ def bus_in():
     B = MB()
     h = L / 2
     B.bbox((-W, -h, -.06), (W, h, 0), 'slate')
-    for i in range(12):
-        B.bbox((-1.9, -h + i * .5, 0), (1.9, -h + i * .5 + .03, .008), 'char')
+    for i in range(4):     # any closer together and they turn into rings at the far end of the bus
+        B.bbox((-1.9, -h + i * 1.5, 0), (1.9, -h + i * 1.5 + .03, .008), 'char')
     for s in (1, -1):
         x = s * W
         a, b = min(x, x + s * .07), max(x, x + s * .07)

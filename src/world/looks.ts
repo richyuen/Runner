@@ -62,6 +62,11 @@ export const LOOKS = {
     horizon: '#2a353c', zenith: '#1a2228', glow: '#2a353c', fog: [0.004, 1.4, 0.5, 0.0],
     line: [1.25, 1, 2.2, 0.75], grade: [0.55, 1.18, 0.0, 0.7], shadowTint: '#131d24', lightTint: '#faeccd', hatch: 1.15, cloud: 0, lamps: 0, shadow: 1,
   },
+  bathroom: {
+    sun: [0.62, 0.42, 0.62], lit: [1.38, 1.25, 1.02], shade: [0.42, 0.49, 0.54], bounce: [0.03, 0.035, 0.04],
+    horizon: '#566a76', zenith: '#42545f', glow: '#566a76', fog: [0.004, 1.4, 0.5, 0.0],
+    line: [1.2, 1, 2.0, 0.6], grade: [0.55, 1.16, 0.0, 0.6], shadowTint: '#17242d', lightTint: '#f8eed4', hatch: 1.1, cloud: 0, lamps: 0, shadow: 1,
+  },
   clockin: {
     sun: [-0.42, 0.5, 0.76], lit: [1.12, 1.05, 0.9], shade: [0.46, 0.53, 0.57], bounce: [0.03, 0.035, 0.035],
     horizon: '#39454b', zenith: '#262f35', glow: '#39454b', fog: [0.004, 1.4, 0.5, 0.0],

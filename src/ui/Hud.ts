@@ -262,9 +262,10 @@ export class Hud {
     this.el.querySelectorAll('.stops circle').forEach((c, i) => c.classList.toggle('past', this.stopX(i) <= x + 0.1));
   }
 
-  /** A word the size of the screen. */
-  slam(glyph: string, word: string, t = 0.62) {
+  /** A word as tall as the screen, on one side of whoever is in the middle of it. Upright there are no sides, and it goes to the foot of the page. */
+  slam(glyph: string, word: string, side: 'left' | 'right', t = 0.62) {
     const s = this.q('.slam');
+    s.classList.toggle('right', side === 'right');
     this.q('.slam .glyph').textContent = glyph;
     this.q('.slam .word').textContent = word;
     for (const a of s.getAnimations()) a.cancel();

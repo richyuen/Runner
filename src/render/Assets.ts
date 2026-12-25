@@ -59,6 +59,8 @@ export function mergeByPalette(root: THREE.Object3D, skinned = false): THREE.Buf
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   const si = skinned ? new Uint16Array(nv * 4) : null;
   const sw = skinned ? new Float32Array(nv * 4) : null;
+  // her face has more to say about each of its points than a colour
+  const more = (['_wash', '_pull'] as const).filter((n) => parts[0]!.g.attributes[n]).map((n) => ({ n, to: new Float32Array(nv * 3) }));
   let v = 0;
   let k = 0;
   const a = new THREE.Vector3();
@@ -70,6 +72,7 @@ export function mergeByPalette(root: THREE.Object3D, skinned = false): THREE.Buf
       a.fromBufferAttribute(P, i).applyMatrix4(p.m).toArray(pos, (v + i) * 3);
       a.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nor, (v + i) * 3);
       pal[v + i] = p.slot;
+      for (const { n, to } of more) a.fromBufferAttribute(p.g.attributes[n]!, i).toArray(to, (v + i) * 3);
       if (si && sw) {
         const J = p.g.attributes.skinIndex!;
         const W = p.g.attributes.skinWeight!;
@@ -87,6 +90,7 @@ export function mergeByPalette(root: THREE.Object3D, skinned = false): THREE.Buf
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('aPal', new THREE.BufferAttribute(pal, 1));
+  for (const { n, to } of more) g.setAttribute(n === '_wash' ? 'aWash' : 'aPull', new THREE.BufferAttribute(to, 3));
   if (si && sw) {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));

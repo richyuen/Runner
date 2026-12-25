@@ -18,7 +18,7 @@ const history = (page) => page.evaluate(() => { const g = window.__game; g.day =
 const SCREENS = {
   title: ['', async (p) => { await step(p, 1); await rest(300); }],
   run: ['zone=street&auto&seed=7', async (p) => { await step(p, 5.5); await rest(800); await p.evaluate(() => { const g = window.__game; g.flow = 29; g.scoreV = 8450; g.hud.clock(28.4, true); g.hud.score(8450, 4, 1, 0.6); g.hud.pop('Close'); g.hud.pop('Late jump'); g.hud.pop('+1.0', 'time'); g.hud.hint('up'); }); await freeze(p, 160); }],
-  slam: ['zone=street&auto&seed=7', async (p) => { await step(p, 0.75); await p.evaluate(() => window.__game.hud.slam('追', 'Chase', 0.62)); await freeze(p, 300); }],
+  slam: ['zone=street&auto&seed=7', async (p) => { await step(p, 0.75); await p.evaluate(() => window.__game.hud.slam('追', 'Chase', 'right')); await freeze(p, 300); }],
   low: ['zone=bike&auto&seed=7&left=9', async (p) => { await p.evaluate(() => (window.__game.left = 9)); await step(p, 3.4); await rest(700); await p.evaluate(() => window.__game.hud.pop('−2.5', 'bad')); await freeze(p, 300); }],
   paused: ['zone=bus&auto&seed=7', async (p) => { await step(p, 3); await p.evaluate(() => window.__game.setPaused(true)); await rest(500); }],
   ontime: ['zone=office&day=4&auto&seed=7', async (p) => { await history(p); await until(p, 'run'); await until(p, 'cut'); await step(p, 1.0); await rest(1300); }],

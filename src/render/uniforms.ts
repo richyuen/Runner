@@ -12,9 +12,9 @@ export const hex = (h: string) => {
   return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 };
 
-/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 2 = gives off light, 3 = glass, 4 = pickups: flat, bright, never lost in the fog, 5 = other people's skin: hardly hatched, 6 = an accent painted onto the colour before it in the list, with no line round it. */
+/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 1.25 = the same, and in the soft light that is kept for her skin, 2 = gives off light, 3 = glass, 4 = pickups: flat, bright, never lost in the fog, 5 = other people's skin: hardly hatched, 6 and up = an accent painted onto the colour that many places less five before it in the list, with no line round it. */
 const KIND: Partial<Record<PaletteName, number>> = {
-  orange: 1, orangedark: 1, blue: 1, bluedark: 1, skin: 1, blush: 6, knit: 6, fold: 6,
+  orange: 1, orangedark: 1, blue: 1, bluedark: 1, skin: 1.25, blush: 6, lip: 7, freckle: 8, knit: 6, fold: 6,
   lamp: 2, screen: 2, glasslit: 2,
   glass: 3,
   signal: 4, title: 4,

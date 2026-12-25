@@ -2,14 +2,18 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { InkMaterial } from '../render/InkMaterial';
 import { mergeByPalette } from '../render/Assets';
+import { PAL, PALETTE_INDEX } from '../render/uniforms';
 import { CAST_LAYER } from '../render/Pipeline';
 import { Scarf } from './Scarf';
 import { clamp, damp } from '../core/math';
 
 export type ClipName = 'run' | 'jump' | 'vault' | 'slide' | 'trip' | 'fall' | 'idle' | 'hang' | 'reach' | 'bike';
 
+export type FaceName = 'plain' | 'brush';
+
 /** Pose playback at a hand-drawn frame rate; the body still moves on every rendered frame. */
 const POSE_FPS = 24;
+const _v = new THREE.Vector3();
 
 /** The commuter: skinned mesh, clip blending, smear and scarf. Owns no gameplay rules. */
 export class Hero {
@@ -17,6 +21,16 @@ export class Hero {
   readonly body = new THREE.Group();
   readonly scarf: Scarf;
   readonly mesh: THREE.SkinnedMesh;
+  private faces: Record<FaceName, THREE.Mesh>;
+  /** Where her face goes, in the bones' own space: it was drawn on the head as it stands in the rest pose. */
+  private neck: THREE.Matrix4;
+  private pull = { value: 0 };
+  private cap: THREE.Object3D;
+  private capAt = new THREE.Vector3();
+  /** What is under the hat. */
+  private bare: THREE.Mesh;
+  private up = 0;
+  private flat = 1;
   private mixer: THREE.AnimationMixer;
   private actions = new Map<ClipName, THREE.AnimationAction>();
   private clip: ClipName = 'idle';
@@ -36,7 +50,7 @@ export class Hero {
   /** Playback rate multiplier applied by the caller for each clip. */
   rate = 1;
 
-  constructor(gltf: GLTF) {
+  constructor(gltf: GLTF, faces: Record<FaceName | 'bare', THREE.BufferGeometry>) {
     const rig = gltf.scene.getObjectByName('Runner')!;
     const parts: THREE.SkinnedMesh[] = [];
     rig.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && parts.push(o as THREE.SkinnedMesh));
@@ -56,6 +70,24 @@ export class Hero {
     this.root.add(this.body);
     this.chest = rig.getObjectByName('chest')!;
     this.head = rig.getObjectByName('head')!;
+    this.neck = skeleton.boneInverses[skeleton.bones.indexOf(this.head as THREE.Bone)]!;
+    const skin = new InkMaterial({ smear: true, face: true, uniforms: { uSmear: this.smear, uSmearC: this.smearC, uPull: this.pull, uBlush: { value: PAL[PALETTE_INDEX.blush] } } });
+    skin.uniforms.uInst!.value = this.inst;
+    const hang = (g: THREE.BufferGeometry) => {
+      const m = new THREE.Mesh(g, skin);
+      m.matrixAutoUpdate = false;
+      m.frustumCulled = false;
+      m.layers.enable(CAST_LAYER);
+      this.head.add(m);
+      return m;
+    };
+    this.faces = { plain: hang(faces.plain), brush: hang(faces.brush) };
+    this.bare = hang(faces.bare);
+    this.bare.matrix.copy(this.neck);
+    this.cap = rig.getObjectByName('cap')!;
+    this.capAt.copy(this.cap.position);
+    this.face('plain');
+    this.hat();
     this.handR = rig.getObjectByName('hand_R')!;
     this.armR = rig.getObjectByName('uparm_R')!;
     this.mixer = new THREE.AnimationMixer(rig);
@@ -81,6 +113,30 @@ export class Hero {
 
   get playing() {
     return this.clip;
+  }
+
+  /** Which face she is wearing. With a brush in it: how far out it drags her cheek, 0..1, and on which side (1 is her right). */
+  face(name: FaceName, pull = 0, side = 1) {
+    for (const [k, m] of Object.entries(this.faces)) {
+      m.visible = k === name;
+      m.matrix.copy(this.neck).scale(_v.set(side, 1, 1));
+    }
+    this.pull.value = pull;
+  }
+
+  /** How far above her head the hat is, and how squashed. At 0 it is on, and at Infinity it is still on its hook. */
+  hat(up = 0, flat = 1) {
+    this.up = up;
+    this.flat = flat;
+    this.bare.visible = up > 0;
+    this.settle();
+  }
+
+  private settle() {
+    const here = Number.isFinite(this.up);
+    this.cap.scale.set(1 / Math.sqrt(this.flat), this.flat, 1 / Math.sqrt(this.flat)).multiplyScalar(here ? 1 : 1e-4);
+    this.cap.position.copy(this.capAt);
+    if (here) this.cap.position.y += this.up;
   }
 
   /** Position in the current clip, 0..1 */
@@ -123,6 +179,7 @@ export class Hero {
         a.time = loop ? ((this.time % d) + d) % d : clamp(this.time, 0, d - 1e-4);
       }
       this.mixer.update(0);
+      this.settle();
     }
     this.root.updateMatrixWorld(true);
     this.smearC.value.setFromMatrixPosition(this.chest.matrixWorld);

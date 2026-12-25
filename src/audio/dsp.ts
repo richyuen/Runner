@@ -261,4 +261,6 @@ export const EFFECTS: Record<string, () => Wave> = {
   late: () => level(mix([INSTRUMENTS.gong(), 1], [INSTRUMENTS.impact(), 0.9], [filter(sweep(1.5, (t) => 300 * exp(-t * 2.3), (t) => exp(-t * 1.8)), 'lp', 900), 0.4]), 0.98, 0.3),
   pulse: () => level(drive(sweep(0.8, (t) => 30 + 46 * exp(-t * 5), (t) => sin(Math.PI * min(1, t / 0.8 + 0.05)) * exp(-t * 2.4)), 1.8), 0.95),
   go: () => level(mix([INSTRUMENTS.stab(), 1], [INSTRUMENTS.cymbal(), 0.4]), 0.9),
+  // four strokes to a beat, there and back again
+  brush: () => level(filter(make(0.32, (t) => noise() * pow(Math.abs(sin((Math.PI * t) / 0.0815)), 0.7) * (0.6 + 0.4 * noise())), 'bp', (t) => (floor(t / 0.0815) % 2 ? 3100 : 4300), 1.2), 0.6),
 };

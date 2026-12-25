@@ -438,7 +438,7 @@ def export(path, objects=None, animations=False):
         o.select_set(True)
     kw = dict(filepath=full, export_format='GLB', use_selection=True, export_yup=True, export_apply=not animations,
               export_texcoords=False, export_normals=True, export_materials='EXPORT', export_cameras=False,
-              export_lights=False, export_animations=animations, export_extras=True)
+              export_lights=False, export_animations=animations, export_extras=True, export_attributes=True)
     if animations:
         kw.update(export_animation_mode='ACTIONS', export_force_sampling=True, export_frame_step=1,
                   export_optimize_animation_size=True, export_skins=True, export_all_influences=False,

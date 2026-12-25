@@ -20,7 +20,7 @@ async function start() {
   const at = (kit: string) => `${base}${kit}.glb?${__MODELS__}`;
   // the words come with the picture, not after it (and if they never do, the game can be played without)
   const fonts = Promise.all(['Anton', 'Huangyou'].map((f) => document.fonts.load(`20px ${f}`))).catch(() => {});
-  const [rig] = await Promise.all([assets.rig(at('runner')), ...['street', 'people', 'transit', 'office', 'cuts'].map((k) => assets.kit(at(k))), fonts]);
+  const [rig] = await Promise.all([assets.rig(at('runner')), ...['face', 'street', 'people', 'transit', 'office', 'cuts'].map((k) => assets.kit(at(k))), fonts]);
 
   const audio = new Engine();
   audio.prepare();

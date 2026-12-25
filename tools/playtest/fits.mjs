@@ -1,4 +1,5 @@
 // Whether every screen fits the page, at the sizes browsers really leave: nothing cut off, and nothing on top of anything else.
+// And whether her face can be seen when each zone opens, with nothing on top of it.
 //   node tools/playtest/fits.mjs [baseUrl]
 import { launch, open } from './browser.mjs';
 
@@ -27,6 +28,7 @@ const COMPUTERS = {
   'very wide': [3440, 1300],
   'narrow window': [700, 900],
   'square window': [900, 900],
+  'nearly square window': [1000, 900],
   'low window': [1000, 420],
 };
 
@@ -117,6 +119,55 @@ async function measure([left = 0, top = 0, right = 0, bottom = 0]) {
   return [...new Set(wrong)];
 }
 
+/** Runs in the page: goes through the opening shots of every zone, and watches where her face and the big word are. */
+function openings([left = 0, top = 0, right = 0, bottom = 0]) {
+  const g = window.__game;
+  const wrong = [];
+  for (const zone of ['street', 'bike', 'bus', 'station', 'train', 'office']) {
+    g.warp(zone, 1);
+    const slam = g.hud.el.querySelector('.slam');
+    let come;
+    for (let i = 1; i <= 40; i++) {
+      g.update(1 / 60);
+      // the word comes with the first step
+      if (!come) {
+        [come] = slam.getAnimations();
+        come.pause();
+      }
+      if (i % 4) continue;
+      come.currentTime = (i / 60) * 1000;
+      g.rig.cam.updateMatrixWorld();
+      g.hero.root.updateWorldMatrix(true, true);
+      // brow to chin, as it is in the model
+      const face = [Infinity, Infinity, -Infinity, -Infinity];
+      for (const [x, y] of [[-0.062, 1.53], [0.062, 1.53], [-0.045, 1.41], [0.045, 1.41], [0, 1.385]]) {
+        const v = g.hero.faces.plain.localToWorld(g.hero.root.position.clone().set(x, y, -0.08)).project(g.rig.cam);
+        const [u, w] = [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
+        face.splice(0, 4, Math.min(face[0], u), Math.min(face[1], w), Math.max(face[2], u), Math.max(face[3], w));
+      }
+      const close = /bus|train/.test(zone) && i <= 20;
+      if (close) {
+        const wide = face[2] - face[0];
+        if (wide < Math.min(innerWidth, innerHeight) * 0.1) wrong.push(`${zone}: her face is only ${Math.round(wide)} px wide`);
+        const out = Math.max(left - face[0], top - face[1], face[2] - innerWidth + right, face[3] - innerHeight + bottom);
+        if (out > 0) wrong.push(`${zone}: her face, ${Math.round(out)} px off the page`);
+      }
+      for (const sel of ['.slam .glyph', '.slam .word', ...(close ? ['.clock', '.where', '.points'] : [])]) {
+        const e = g.hud.el.querySelector(sel);
+        if (sel.startsWith('.slam') && getComputedStyle(slam).opacity < 0.2) continue;
+        const r = e.getBoundingClientRect();
+        const over = Math.min(r.right, face[2]) - Math.max(r.left, face[0]);
+        const deep = Math.min(r.bottom, face[3]) - Math.max(r.top, face[1]);
+        if (r.width && over > 2 && deep > 2) wrong.push(`${zone}: ${sel} is over her face`);
+        // between landing and leaving; the edges of a character's square are empty
+        const off = Math.max(left - r.left, top - r.top, r.right - innerWidth + right, r.bottom - innerHeight + bottom);
+        if (sel.startsWith('.slam') && i >= 8 && i <= 31 && off > innerWidth * 0.01) wrong.push(`${zone}: ${sel}, ${Math.round(off)} px off the page`);
+      }
+    }
+  }
+  return [...new Set(wrong)];
+}
+
 const table = [];
 await Promise.all(
   [PHONES, COMPUTERS].map(async (sizes) => {
@@ -126,12 +177,16 @@ await Promise.all(
     try {
       const cdp = await page.createCDPSession();
       await open(page, `${base}?dev&manual&seed=5`);
-      for (const [name, [w, h, left = 0, top = 0, right = 0, bottom = 0]] of Object.entries(sizes)) {
-        await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
-        await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left, top, right, bottom } });
-        await page.waitForFunction((x, y) => innerWidth === x && innerHeight === y, {}, w, h);
-        const wrong = await page.evaluate(measure, [left, top, right, bottom]);
-        for (const what of wrong) table.push({ page: `${name} ${w}x${h}`, wrong: what });
+      // the title first, for all of them, because there is no way back to it from the bus
+      for (const look of [measure, openings]) {
+        for (const [name, [w, h, left = 0, top = 0, right = 0, bottom = 0]] of Object.entries(sizes)) {
+          await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
+          await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left, top, right, bottom } });
+          // the game takes a frame longer than the page to change its shape
+          await page.waitForFunction((x, y) => innerWidth === x && innerHeight === y && Math.abs(window.__game.rig.aspect - x / y) < 0.01, {}, w, h);
+          const wrong = await page.evaluate(look, [left, top, right, bottom]);
+          for (const what of wrong) table.push({ page: `${name} ${w}x${h}`, wrong: what });
+        }
       }
     } catch (e) {
       table.push({ page: mobile ? 'phones' : 'computers', wrong: e.message.split('\n')[0] });
@@ -142,5 +197,5 @@ await Promise.all(
   }),
 );
 if (table.length) console.table(table);
-console.log(`${Object.keys({ ...PHONES, ...COMPUTERS }).length} page sizes, 7 screens each: ${table.length ? `${table.length} things do not fit` : 'everything fits'}`);
+console.log(`${Object.keys({ ...PHONES, ...COMPUTERS }).length} page sizes, 7 screens and 6 openings each: ${table.length ? `${table.length} things do not fit` : 'everything fits'}`);
 process.exit(table.length ? 1 : 0);

@@ -49,7 +49,7 @@ To host a copy somewhere else:
 npm run build
 ```
 
-That writes about 10 MB of static files to `dist/`. They work from any folder on any web host.
+That writes about 11 MB of static files to `dist/`. They work from any folder on any web host.
 
 ## How it is made
 
@@ -89,7 +89,7 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 | `node tools/playtest/camera.mjs` | whether the camera ever goes inside something |
 | `node tools/playtest/days.mjs 8 10` | how long players of six standards would last |
 | `node tools/playtest/film.mjs out.jpg "zone=train&day=3&auto" 2 0.5 12` | a contact sheet of any moment |
-| `node tools/playtest/fits.mjs` | whether every screen fits, on pages from a small phone's to a very wide desktop's |
+| `node tools/playtest/fits.mjs` | whether every screen fits and her face stays in view, on pages from a small phone's to a very wide desktop's |
 | `node tools/playtest/screens.mjs out/` | pictures of the overlay at desktop and phone sizes |
 | `node tools/playtest/listen.mjs out/` | loudness, balance and spectrograms of the music |
 

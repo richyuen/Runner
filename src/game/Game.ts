@@ -15,7 +15,7 @@ import { type Placed, Stage } from '../world/Stage';
 import { Sky } from '../world/Weather';
 import { Bot } from './Bot';
 import { contact } from './collide';
-import { Cuts } from './cuts';
+import { BESIDE, Cuts } from './cuts';
 import { Juice } from './Juice';
 import { buildLevel, type Level, type Obstacle } from './Level';
 import { Player } from './Player';
@@ -144,7 +144,7 @@ export class Game {
   seed = (Math.random() * 1e9) | 0;
 
   constructor(readonly assets: Assets, rig: ConstructorParameters<typeof Hero>[0], readonly pipe: Pipeline, readonly hud: Hud, readonly audio: Sound, private input: Input) {
-    this.hero = new Hero(rig);
+    this.hero = new Hero(rig, { plain: assets.get('face'), brush: assets.get('face_brush'), bare: assets.get('bare') });
     this.bike = new Bike(assets);
     this.hero.body.add(this.bike.root);
     // Walls, ceilings and desks let the light through. Where it falls indoors is up to a louvre outside, which nobody sees
@@ -315,7 +315,7 @@ export class Game {
   enter(id: ZoneId) {
     this.build(id);
     const z = this.zone;
-    this.hud.slam(z.glyph, z.word);
+    this.hud.slam(z.glyph, z.word, BESIDE[id]);
     // every day is a little higher and tighter than the last
     this.audio.section(z.music, Math.min(6, this.day - 1));
   }

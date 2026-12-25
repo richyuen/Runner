@@ -20,17 +20,20 @@ async function sheet([out, what, start = '0', step = '0.25', count = '12', cols 
     await open(page, `http://localhost:5180/?manual&${query}`);
     const adv = (sec) =>
       page.evaluate(async (n) => {
-        // the overlay animates in real time: bring it along, a tenth of a second at a go
-        for (let i = 0; i < n; i++) {
+        // the overlay animates in real time: bring it along, up to a tenth of a second at a go
+        let late = 0;
+        for (let i = 1; i <= n; i++) {
           window.__game.update(1 / 60);
-          if (i % 6 && i < n - 1) continue;
+          late += 1000 / 60;
+          if (i % 6 && i < n) continue;
           for (const a of document.getAnimations()) {
             a.pause();
             const end = a.effect.getComputedTiming().endTime;
-            const t = (a.currentTime ?? 0) + 100;
+            const t = (a.currentTime ?? 0) + late;
             if (t < end) a.currentTime = t;
             else if (end < Infinity) a.finish();
           }
+          late = 0;
           await Promise.resolve();
         }
       }, Math.round(sec * 60));
