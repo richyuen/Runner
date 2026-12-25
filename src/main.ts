@@ -69,6 +69,7 @@ function hooks(game: Game, q: URLSearchParams) {
   if (q.has('seed')) game.seed = +q.get('seed')!;
   if (q.has('auto')) game.auto = true;
   if (q.has('slip')) game.bot.slip = +q.get('slip')!;
+  if (q.has('think')) game.bot.think = +q.get('think')!;
   if (q.has('zone')) game.warp(q.get('zone') as ZoneId, +(q.get('day') ?? 1));
   if (q.has('go')) game.begin();
   if (q.has('left')) game.left = +q.get('left')!;

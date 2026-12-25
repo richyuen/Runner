@@ -29,6 +29,10 @@ export interface ChaseState {
   ground: (s: number) => number;
   limitX: number;
   limitY: number;
+  /** Something to keep to one side or the other of, this far from the middle. */
+  straps?: number;
+  /** Metres above where the angle would have it, unless that is high already. */
+  lift: number;
   /** Where the camera may be at `s` metres along and `y` up, given what it is passing. */
   room: (s: number, y: number) => Room;
 }
@@ -47,6 +51,8 @@ export interface Room {
 const KEYS = ['x', 'y', 'z', 'lx', 'ly', 'lz', 'fov', 'roll', 'follow'] as const;
 const _t = new THREE.Vector3();
 const NEAR = 0.08;
+/** How far to stay away from a row of straps, in metres. */
+const ASIDE = 0.36;
 /** Past the feet of the last towers on the title, which are further off than their tops: the camera looks down on them. */
 const FAR = 640;
 
@@ -115,11 +121,16 @@ export class Rig {
     const a = this.cur;
     const tall = this.aspect < 1 ? clamp((1 - this.aspect) / 0.55) : 0;
     const z = a.z + tall * 1.5;
-    const h = a.y + tall * 0.35;
+    const h = a.y + tall * 0.35 + c.lift * clamp(3 - a.y);
     const fresh = Number.isNaN(this.x);
     const follow = lerp(a.follow, 0.92, tall);
     const room = c.room(c.s - z, fresh ? c.ground(c.s - z) + h : this.y);
-    const wx = clamp(clamp(c.x * follow + a.x * (1 - tall * 0.7), -c.limitX, c.limitX), room.soonLo, room.soonHi);
+    let wx = c.x * follow + a.x * (1 - tall * 0.7);
+    if (c.straps) {
+      const off = Math.abs(wx) - c.straps;
+      if (Math.abs(off) < ASIDE) wx = Math.sign(wx) * (c.straps + (off < 0 ? -ASIDE : ASIDE));
+    }
+    wx = clamp(clamp(wx, -c.limitX, c.limitX), room.soonLo, room.soonHi);
     this.x = clamp(fresh ? wx : damp(this.x, wx, 15, dt), room.lo, room.hi);
     const lx = c.x * lerp(follow, 1, 0.35) + a.lx;
     this.lookX = fresh ? lx : damp(this.lookX, lx, 11, dt);

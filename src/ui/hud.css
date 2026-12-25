@@ -148,23 +148,31 @@
 #ui .hint {
   position: absolute;
   left: 50%;
-  bottom: calc(9 * var(--vh));
+  bottom: max(env(safe-area-inset-bottom), 4.5 * var(--vh));
   translate: -50%;
   display: flex;
   align-items: center;
   gap: 0.8em;
+  transform-origin: 50% 100%;
+  transition: scale 0.09s ease-out;
 }
-#ui .hint .cap { font-size: 2em; animation: press 0.32s steps(2, jump-none) infinite alternate; }
+#ui .hint .cap { font-size: 2em; }
+#ui .hint.now .cap { animation: press 0.32s steps(2, jump-none) infinite alternate; }
 #ui .hint .act { font-size: 3em; }
-#ui.touch .hint .cap { background: none; border: 0; animation: swipe 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+#ui.touch .hint .cap { background: none; border: 0; }
+#ui.touch .hint.now .cap { animation: swipe 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
 #ui.touch .hint .cap svg { width: 2em; fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+#ui .hint.now .cap svg { fill: var(--orange); }
+/* what is coming, before it is time to do anything about it */
+#ui .hint:not(.now) { scale: 0.72; }
 @keyframes press {
   to { transform: translateY(0.22em); border-bottom-width: 0.2em; margin-bottom: 0.22em; }
 }
 @keyframes swipe {
-  from { transform: rotate(var(--turn)) translateY(0.7em) rotate(calc(-1 * var(--turn))); opacity: 0; }
-  40% { opacity: 1; }
-  to { transform: rotate(var(--turn)) translateY(-0.7em) rotate(calc(-1 * var(--turn))); opacity: 0; }
+  /* never quite gone: it is what says which way to swipe */
+  from { transform: rotate(var(--turn)) translateY(0.7em) rotate(calc(-1 * var(--turn))); opacity: 0.35; }
+  30%, 75% { opacity: 1; }
+  to { transform: rotate(var(--turn)) translateY(-0.7em) rotate(calc(-1 * var(--turn))); opacity: 0.35; }
 }
 
 /* ---------------------------------------------------------------- buttons */
@@ -326,6 +334,7 @@
   #ui .slam .glyph { font-size: min(33 * var(--vh), 80vw); }
   #ui .slam .word { font-size: min(10 * var(--vh), 18vw); }
   #ui .pop.good { left: 61%; }
+  #ui .hint { bottom: calc(9 * var(--vh)); }
   #ui .title { bottom: calc(11 * var(--vh)); }
   #ui .best { left: 0; right: 0; bottom: auto; position: static; }
   #ui .switches { left: 0; right: 0; justify-content: center; }

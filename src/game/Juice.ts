@@ -40,6 +40,12 @@ export class Juice {
     this.slowEase = ease;
     this.scale = Math.min(this.scale, k);
   }
+  /** Brake to `k` and stay there for as long as this is called every frame. */
+  hold(k: number) {
+    this.slow = k;
+    this.slowT = 0.05;
+    this.slowEase = 9;
+  }
   burst(v: number, rate = 7) {
     this.burstV = Math.max(this.burstV, v * (this.calm ? 0.4 : 1));
     this.burstRate = rate;

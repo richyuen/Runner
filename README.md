@@ -36,6 +36,7 @@ Calm mode takes out the camera shake, the flashes and the surprise cuts. It star
 - **Coffee** gives you a few seconds of going straight through everything.
 - **Close shaves**, late jumps and bouncing off taxis score extra and build your multiplier, up to x9. Getting hit resets it.
 - **Each day** is six legs: street, bike, bus, station, train, office. Finishing a leg buys time. Every day is faster, gives you less time back, and has its own weather.
+- **The first day** is for finding your feet. It runs slower, leaves more room between things, takes less off the clock for a mistake, and says what to do and when. Until a move has worked, the world waits for you to make it. From the second day on there are no hints, and the rest of the help fades bit by bit.
 
 There is always a way through. The level builder walks a safe route first and then fills in everything around it.
 
@@ -80,14 +81,15 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 
 ### Testing
 
-`npm test` checks the types and plays more than a thousand levels without a browser to check that the safe route really is safe. The rest use your installed Chrome or Edge, and need `npm run dev` running:
+`npm test` checks the types and plays thousands of levels without a browser to check that the safe route really is safe, even after a coffee or a crash. The rest use your installed Chrome or Edge, and need `npm run dev` running:
 
 | Command | What it tells you |
 |---|---|
 | `node tools/playtest/controls.mjs` | whether every key, swipe, button and menu works |
 | `node tools/playtest/speed.mjs "go&seed=5" 45` | real-time frame rate, and where any hitches are |
 | `node tools/playtest/camera.mjs` | whether the camera ever goes inside something |
-| `node tools/playtest/days.mjs 8 10` | how long players of six standards would last |
+| `node tools/playtest/days.mjs 8 10` | how far players of every standard would get, from perfect to fast asleep |
+| `node tools/playtest/hints.mjs` | whether the first day's hints can be trusted: it does what they say and nothing else |
 | `node tools/playtest/film.mjs out.jpg "zone=train&day=3&auto" 2 0.5 12` | a contact sheet of any moment |
 | `node tools/playtest/fits.mjs` | whether every screen fits and her face stays in view, on pages from a small phone's to a very wide desktop's |
 | `node tools/playtest/screens.mjs out/` | pictures of the overlay at desktop and phone sizes |

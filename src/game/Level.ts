@@ -1,7 +1,8 @@
 import { clamp, lerp, type Rng } from '../core/math';
 import type { Placed, Stage } from '../world/Stage';
+import { ease, gap as between, tight } from './days';
 import { KINDS, type Kind, type KindName, type Way } from './kinds';
-import { airTimeAt } from './Player';
+import { airTimeAt, type Player } from './Player';
 
 export interface Obstacle {
   kind: Kind;
@@ -70,10 +71,19 @@ export interface Level {
 const WAKE = 62;
 
 /**
+ * Traffic keeps time with her rather than with the clock. Coffee and stumbles would otherwise have her meet it
+ * somewhere else than the generator meant her to, and perhaps with no way round.
+ */
+export function drift(o: Obstacle, p: Player, dt: number) {
+  o.s -= (o.kind.move ?? 0) * dt * clamp(p.speed / p.cruise, 0, 1.5);
+}
+
+/**
  * Lays out a zone so that a way through always exists. It walks a safe lane down the street,
  * decides what she must do there, then fills the other lanes with trouble.
  */
 export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rng, speed: number, day: number, ground: (s: number) => number): Level {
+  const easy = ease(day);
   const length = spec.lead + spec.tail + speed * spec.seconds;
   const end = length - spec.tail;
   const obstacles: Obstacle[] = [];
@@ -139,7 +149,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     }
   };
 
-  let s = spec.lead;
+  let s = spec.lead + easy * 0.8 * speed;
   let lane = 1;
   let sinceCoffee = 0;
   let prev = 0;
@@ -164,8 +174,8 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
   for (;;) {
     const prog = clamp(s / length);
     // rows close up as the days go by, and towards the end of each stretch
-    const hard = clamp((day - 1) * 0.12 + prog * 0.2);
-    const gap = lerp(0.94, 0.54, hard) * rng.range(0.9, 1.16);
+    const hard = tight(day, prog);
+    const gap = between(day, prog) * rng.range(0.9, 1.16);
     s += gap * speed;
     // never ask for the next move while she is still in the air from the last one
     const last = path[path.length - 1]?.way;
@@ -177,7 +187,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     sinceTrail++;
 
     // full-width rows: no way round, only over or under
-    if (sinceWide > 3 && rng.chance(0.27) && Math.max(...busy) < s - speed * 0.2) {
+    if (sinceWide > 3 && rng.chance(0.27 * (1 - 0.4 * easy)) && Math.max(...busy) < s - speed * 0.2) {
       const way = across.slide.length && (rng.chance(0.5) || !across.jump.length) ? 'slide' : 'jump';
       const set = across[way];
       if (set.length) {
@@ -186,7 +196,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
         if ((KINDS[k] as Kind).span === 'full') put(k, s, 1);
         else for (let l = 0; l < 3; l++) put(way === 'jump' ? rng.weighted(set) : k, s, l);
         lane = clamp(lane + (rng.chance(0.4) ? rng.int(-1, 1) : 0), 0, 2);
-        if (rng.chance(0.6)) trail(prev, s, lane, way);
+        if (rng.chance(0.6 + 0.4 * easy)) trail(prev, s, lane, way);
         path.push({ s, lane, open: free, way });
         prev = s;
         sinceWide = 0;
@@ -200,12 +210,12 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     if (!open.length) continue;
     const moves = open.filter((l) => l !== lane);
     const to = moves.length && rng.chance(0.72) ? rng.pick(moves) : rng.pick(open);
-    // a sidestep and a leap in one breath is for later on
-    const both = to === lane || day > 1 || prog > 0.55;
+    // a sidestep and a leap in one breath is for later on, and so is finding out what taxis are good for
+    const both = to === lane || !rng.chance(easy);
     const r = both ? rng.next() : 1;
-    const act: Way | null = r < 0.22 && pools.jump.length ? 'jump' : r < 0.36 && pools.slide.length ? 'slide' : r < 0.47 && pools.bounce.length ? 'bounce' : null;
+    const act: Way | null = r < 0.22 && pools.jump.length ? 'jump' : r < 0.36 && pools.slide.length ? 'slide' : r < 0.47 && day > 1 && pools.bounce.length ? 'bounce' : null;
     const from = Math.max(prev + 2.4, busy[to]! + 0.6);
-    const fill = clamp(spec.fill + hard * 0.25);
+    const fill = clamp(spec.fill * (1 - 0.35 * easy) + hard * 0.25);
     for (let l = 0; l < 3; l++) {
       if (busy[l]! > s - 2) continue;
       if (l === to) {
@@ -224,10 +234,10 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
       put(k, s + (long > 1.2 ? long - 0.6 : 0), l);
     }
     sinceCoffee += gap;
-    if (sinceCoffee > lerp(12, 17, hard) && !act && rng.chance(0.5)) {
+    if (sinceCoffee > lerp(12, 17, hard) * (1 - 0.6 * easy) && !act && rng.chance(0.5)) {
       tick(s, to, 0.55, true);
       sinceCoffee = 0;
-    } else if (sinceTrail > 1 && rng.chance(0.62)) {
+    } else if (sinceTrail > (day > 1 ? 1 : 0) && rng.chance(0.62 + 0.38 * easy)) {
       trail(prev, s, to, act);
       sinceTrail = 0;
     }
@@ -244,7 +254,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
         const mine = obstacles.filter((o) => o.lane === l || o.kind.span === 'full');
         // nobody can be in this lane if the last row closed it; otherwise leave her time to get out
         const shut = mine.some((o) => Math.abs(o.s0 - a.s) < 1.5 && o.kind.way === 'block');
-        for (let s = shut ? a.s + 2 : lerp(a.s, b.s, 0.5); s < b.s - 2; s += rng.range(1.5, 2.3)) if (!mine.some((o) => (o.kind.move ? s > a.s - 2 && o.s0 > a.s - 6 && o.s0 < b.s + 14 : Math.abs(o.s - s) < o.kind.l + 0.9))) put(rng.chance(0.5) ? 'crowd2' : 'crowd3', s, l);
+        for (let s = shut ? a.s + 2 : lerp(a.s, b.s, 0.5); s < b.s - 2; s += rng.range(1.5, 2.3) * (1 + easy)) if (!mine.some((o) => (o.kind.move ? s > a.s - 2 && o.s0 > a.s - 6 && o.s0 < b.s + 14 : Math.abs(o.s - s) < o.kind.l + 0.9))) put(rng.chance(0.5) ? 'crowd2' : 'crowd3', s, l);
       }
     }
   obstacles.sort((a, b) => a.s - b.s);

@@ -131,7 +131,7 @@ export class Hud {
   private cs = -1;
   private sec = -1;
   private shown = { score: -1, mult: 1, day: 0, x: -9, bar: -1 };
-  private hinted: string | null = null;
+  private hinted = '';
   private pops: HTMLElement;
   /** On the title, how far down the page a notch reaches, and where the words begin, from 0 to 1. Between them is room for the letters. */
   notch = 0;
@@ -320,16 +320,19 @@ export class Hud {
     }
   }
 
-  hint(way: string | null) {
-    if (way === this.hinted) return;
-    this.hinted = way;
+  /** What to do about the next thing, and whether it is time to do it. */
+  hint(way: keyof typeof TURN | null, now = true) {
+    const what = way ? way + now : '';
+    if (what === this.hinted) return;
+    const same = !!way && this.hinted.startsWith(way);
+    this.hinted = what;
     this.show('.hint', !!way);
-    if (!way) return;
-    const w = way as keyof typeof TURN;
+    this.q('.hint').classList.toggle('now', now);
+    if (!way || same) return;
     const cap = this.q('.hint .cap');
     cap.innerHTML = ARROW;
-    cap.style.setProperty('--turn', `${TURN[w]}deg`);
-    this.q('.hint .act').textContent = MOVES[w];
+    cap.style.setProperty('--turn', `${TURN[way]}deg`);
+    this.q('.hint .act').textContent = MOVES[way];
   }
 
   // ---------------------------------------------------------------- screens

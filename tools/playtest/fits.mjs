@@ -145,6 +145,10 @@ function openings([left = 0, top = 0, right = 0, bottom = 0]) {
         const [u, w] = [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
         face.splice(0, 4, Math.min(face[0], u), Math.min(face[1], w), Math.max(face[2], u), Math.max(face[3], w));
       }
+      // seen from behind there is no face to cover
+      const at = g.hero.faces.plain.localToWorld(g.hero.root.position.clone().set(0, 1.45, 0));
+      const ahead = g.hero.faces.plain.localToWorld(g.hero.root.position.clone().set(0, 1.45, -1)).sub(at).normalize();
+      if (g.rig.cam.position.clone().sub(at).normalize().dot(ahead) < -0.5) continue;
       const close = /bus|train/.test(zone) && i <= 20;
       if (close) {
         const wide = face[2] - face[0];
@@ -169,23 +173,26 @@ function openings([left = 0, top = 0, right = 0, bottom = 0]) {
 }
 
 const table = [];
+let done = 0;
+/** Several browsers share the pages out, which takes a fraction of the time. A phone's stays a phone's. */
+const share = (sizes, mobile, n) => Array.from({ length: n }, (_, k) => ({ mobile, sizes: Object.entries(sizes).filter((_, i) => i % n === k) }));
 await Promise.all(
-  [PHONES, COMPUTERS].map(async (sizes) => {
-    const mobile = sizes === PHONES;
-    const [[width, height]] = Object.values(sizes);
+  [...share(PHONES, true, 4), ...share(COMPUTERS, false, 3)].map(async ({ mobile, sizes }) => {
+    const [[, [width, height]]] = sizes;
     const { browser, page, errors } = await launch({ width, height, mobile });
     try {
       const cdp = await page.createCDPSession();
       await open(page, `${base}?dev&manual&seed=5`);
       // the title first, for all of them, because there is no way back to it from the bus
       for (const look of [measure, openings]) {
-        for (const [name, [w, h, left = 0, top = 0, right = 0, bottom = 0]] of Object.entries(sizes)) {
+        for (const [name, [w, h, left = 0, top = 0, right = 0, bottom = 0]] of sizes) {
           await page.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
           await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left, top, right, bottom } });
           // the game takes a frame longer than the page to change its shape
           await page.waitForFunction((x, y) => innerWidth === x && innerHeight === y && Math.abs(window.__game.rig.aspect - x / y) < 0.01, {}, w, h);
           const wrong = await page.evaluate(look, [left, top, right, bottom]);
           for (const what of wrong) table.push({ page: `${name} ${w}x${h}`, wrong: what });
+          done++;
         }
       }
     } catch (e) {
@@ -197,5 +204,5 @@ await Promise.all(
   }),
 );
 if (table.length) console.table(table);
-console.log(`${Object.keys({ ...PHONES, ...COMPUTERS }).length} page sizes, 7 screens and 6 openings each: ${table.length ? `${table.length} things do not fit` : 'everything fits'}`);
+console.log(`${done / 2} page sizes, 7 screens and 6 openings each: ${table.length ? `${table.length} things do not fit` : 'everything fits'}`);
 process.exit(table.length ? 1 : 0);

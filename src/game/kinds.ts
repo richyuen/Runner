@@ -58,14 +58,14 @@ export const KINDS = {
   taxi: { way: 'bounce', w: 0.9, l: 2.15, y0: 0, y1: 1.42, weight: 4, put: simple('taxi', { turn: 0.05 }) },
   sedan: { way: 'bounce', w: 0.9, l: 2.15, y0: 0, y1: 1.42, weight: 3, put: simple('sedan', { turn: 0.05 }) },
   courier: {
-    way: 'block', w: 0.42, l: 0.8, y0: 0, y1: 1.8, weight: 3, move: 8,
+    way: 'block', w: 0.42, l: 0.8, y0: 0, y1: 1.8, weight: 3, move: 8, day: 2,
     put: (st, s, x, rng) => {
       const seed: [number, number, number, number] = [rng.next() * 0.99, 0, 0, 0];
       return [st.place('scooter', s, x, { ry: Math.PI, inst: seed }, 'solid', true), st.place('rider', s, x, { ry: Math.PI, inst: seed }, 'solid', true)];
     },
   },
-  oncoming: { way: 'bounce', w: 0.9, l: 2.15, y0: 0, y1: 1.42, weight: 2, move: 9, day: 2, put: simple('taxi', { flip: true, dyn: true }) },
-  slowbus: { way: 'block', w: 1.28, l: 5.8, y0: 0, y1: 3.2, weight: 1, move: -6, day: 2, put: simple('bus', { dyn: true }) },
+  oncoming: { way: 'bounce', w: 0.9, l: 2.15, y0: 0, y1: 1.42, weight: 2, move: 9, day: 3, put: simple('taxi', { flip: true, dyn: true }) },
+  slowbus: { way: 'block', w: 1.28, l: 5.8, y0: 0, y1: 3.2, weight: 1, move: -6, day: 3, put: simple('bus', { dyn: true }) },
   // -- carriages
   crowd3: { way: 'block', w: 0.62, l: 0.62, y0: 0, y1: 2, weight: 5, put: huddle(3, 0.36, true) },
   crowd2: { way: 'block', w: 0.58, l: 0.5, y0: 0, y1: 2, weight: 4, put: huddle(2, 0.27, true) },
@@ -89,7 +89,7 @@ export const KINDS = {
   trolley: { way: 'block', w: 0.62, l: 0.8, y0: 0, y1: 1.7, weight: 3, put: simple('trolley', { turn: 0.2 }) },
   queue: { way: 'block', w: 0.55, l: 1.5, y0: 0, y1: 2, weight: 4, put: (st, s, x, rng) => [-1.1, 0, 1.1].flatMap((d) => huddle(1, 0)(st, s + d, x + rng.range(-0.1, 0.1), rng)) },
   walker: {
-    way: 'block', w: 0.36, l: 0.35, y0: 0, y1: 1.9, weight: 4, move: 2.2,
+    way: 'block', w: 0.36, l: 0.35, y0: 0, y1: 1.9, weight: 4, move: 2.2, day: 2,
     put: (st, s, x, rng) => {
       const w = rng.chance(0.5) ? 'walk1' : 'walk2';
       const inst: [number, number, number, number] = [rng.next() * 0.99, 0.6, 0, 0];
@@ -97,7 +97,7 @@ export const KINDS = {
     },
   },
   // -- office
-  chair: { way: 'jump', w: 0.4, l: 0.35, y0: 0, y1: 1.02, weight: 4, move: 3.5, put: (st, s, x, rng) => [st.place('chair', s, x, { ry: rng.range(0, 6) }, 'solid', true)] },
+  chair: { way: 'jump', w: 0.4, l: 0.35, y0: 0, y1: 1.02, weight: 4, move: 3.5, day: 2, put: (st, s, x, rng) => [st.place('chair', s, x, { ry: rng.range(0, 6) }, 'solid', true)] },
   files: { way: 'jump', w: 0.9, l: 0.3, y0: 0, y1: 0.66, weight: 4, put: simple('files') },
   desk: { way: 'jump', w: 0.95, l: 0.4, y0: 0, y1: 0.92, weight: 4, put: simple('desk', { turn: 0.06 }) },
   banner: { way: 'slide', w: 3.05, l: 0.12, y0: 1.18, y1: 2.0, weight: 3, span: 'full', put: simple('banner') },
