@@ -7,6 +7,9 @@ import { Governor } from './render/Governor';
 import { Pipeline } from './render/Pipeline';
 import { Hud } from './ui/Hud';
 
+/** Changes whenever a model does; see vite.config.ts. */
+declare const __MODELS__: string;
+
 const wait = document.getElementById('wait')!;
 
 async function start() {
@@ -14,7 +17,8 @@ async function start() {
   const pipe = new Pipeline(canvas);
   const assets = new Assets();
   const base = import.meta.env.BASE_URL + 'assets/';
-  const [rig] = await Promise.all([assets.rig(base + 'runner.glb'), ...['street', 'people', 'transit', 'office', 'cuts'].map((k) => assets.kit(`${base}${k}.glb`))]);
+  const at = (kit: string) => `${base}${kit}.glb?${__MODELS__}`;
+  const [rig] = await Promise.all([assets.rig(at('runner')), ...['street', 'people', 'transit', 'office', 'cuts'].map((k) => assets.kit(at(k)))]);
 
   const audio = new Engine();
   audio.prepare();

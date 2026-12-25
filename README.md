@@ -8,7 +8,9 @@ The look and the pace come from the first minute of [this animated short](https:
 
 ## Play
 
-You need [Node](https://nodejs.org) 20.19 or newer. The models are already built, so you do not need Blender.
+**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. It loads about 10 MB the first time.
+
+To run it on your own computer you need [Node](https://nodejs.org) 20.19 or newer. The models are already built, so you do not need Blender.
 
 ```
 npm install
@@ -39,11 +41,15 @@ There is always a way through. The level builder walks a safe route first and th
 
 ## Put it online
 
+Every push to `main` is tested, built and published to GitHub Pages by [this workflow](.github/workflows/pages.yml). It takes a minute or two.
+
+To host a copy somewhere else:
+
 ```
 npm run build
 ```
 
-That writes about 10 MB of static files to `dist/`. They work from any folder on any web host, GitHub Pages included.
+That writes about 10 MB of static files to `dist/`. They work from any folder on any web host.
 
 ## How it is made
 
@@ -91,4 +97,4 @@ To jump straight somewhere, add a query to the address: `?zone=office&day=5`, pl
 ## Credits
 
 - Built with [three.js](https://threejs.org), [Blender](https://www.blender.org) and [Vite](https://vite.dev).
-- Lettering: [Anton](https://fonts.google.com/specimen/Anton) and [ZCOOL QingKe HuangYou](https://fonts.google.com/specimen/ZCOOL+QingKe+HuangYou). Signs in the world use Noto Sans CJK. All three are under the SIL Open Font License; the licences for the first two are in `src/ui/fonts`.
+- Lettering: [Anton](https://fonts.google.com/specimen/Anton) and [ZCOOL QingKe HuangYou](https://fonts.google.com/specimen/ZCOOL+QingKe+HuangYou). Signs in the world use Noto Sans CJK. All three are under the SIL Open Font License; the licences for the first two are in `src/ui/fonts`, and are published with the game.

@@ -166,7 +166,7 @@ void main() {
       vec4 q = tap(p1 + vec2(cos(a), sin(a)) * px * uPen * (1.0 + 1.2 * press), c0);
       if (q.w < 0.0 && q.z < mine - 0.25) lit = max(lit, 1.0 - smoothstep(45.0, 110.0, q.z));
     }
-    lit *= uHalo * smoothstep(0.72, 0.40, luma(rgb)) * smoothstep(0.12, 0.3, pencil);
+    lit *= uHalo * (1.0 - smoothstep(0.40, 0.72, luma(rgb))) * smoothstep(0.12, 0.3, pencil);
     if (lit > 0.0) {
       // a pale thing stands out by itself: only dark ones need it
       vec3 thing = vec3(0.0);
@@ -175,7 +175,7 @@ void main() {
         vec2 q = p1 + vec2(cos(a), sin(a)) * px * uPen * 3.5;
         if (tap(q, c0).w < 0.0) thing = max(thing, textureLod(tColor, q, 0.0).rgb);
       }
-      lit *= smoothstep(0.52, 0.34, luma(thing));
+      lit *= 1.0 - smoothstep(0.34, 0.52, luma(thing));
     }
     rgb = mix(rgb, PAPER * 0.92, lit);
     line *= 1.0 - lit;
@@ -188,7 +188,7 @@ void main() {
     vec2 q = vUv + vec2(9.0, 3.0) * px * uPen;
     vec4 b = textureLod(tInfo, q, 0.0);
     vec3 bg = b.z <= 0.0 ? sky(q) : textureLod(tColor, q, 0.0).rgb;
-    float dark = smoothstep(0.62, 0.42, luma(bg));
+    float dark = 1.0 - smoothstep(0.42, 0.62, luma(bg));
     rgb = mix(bg, mix(INK * 2.0, PAPER, dark), mix(0.38, 0.80, dark));
     line = 0.0;
   }
@@ -315,7 +315,7 @@ void main() {
     float j = floor(along);
     vec4 q = dice(id + uint(int(j) + 100000) * 7919u);
     float t = along - j;
-    float press = smoothstep(0.0, 0.5, t) * smoothstep(1.0, 0.82, t);
+    float press = smoothstep(0.0, 0.5, t) * (1.0 - smoothstep(0.82, 1.0, t));
     float h = uPage * (0.35 + 0.9 * q.y * q.y) * press * smoothstep(0.15, 0.6, rad) * 1.1;
     float d = abs(across - k - 0.5 - (q.z - 0.5) * 0.8) * uPage * 17.0 * mix(pinch, 1.0, whip);
     float mark = cover(h, d) * step(q.x, 0.55 * fast);
@@ -360,7 +360,7 @@ float pen(vec2 p, float gap, float len, float want, float weight) {
   vec4 q = dice(id + uint(int(floor(v)) + 64) * 7919u);
   if (q.x > want) return 0.0;
   float t = fract(v);
-  float h = weight * uPage * (0.5 + 0.8 * q.w) * smoothstep(0.0, 0.2, t) * smoothstep(1.0, 0.45, t);
+  float h = weight * uPage * (0.5 + 0.8 * q.w) * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.45, 1.0, t));
   float off = abs(p.x / gap - k - 0.5 - (q.y - 0.5) * 0.6) * gap * uPage;
   return clamp(h + 0.5 - off, 0.0, 1.0) - clamp(0.5 - h - off, 0.0, 1.0);
 }
@@ -408,7 +408,7 @@ void main() {
   float r = length(d) * 1.42;
   float vig = smoothstep(0.62, 1.12, r) * uGrade.w;
   c *= 1.0 - 0.42 * vig * (1.0 - 0.7 * accent);
-  c = mix(c, INK, 0.75 * pen(vUv * uRes, 4.5, 90.0, vig * 0.85 * smoothstep(0.72, 0.45, luma(c)) * (1.0 - accent) - 0.05, 0.55));
+  c = mix(c, INK, 0.75 * pen(vUv * uRes, 4.5, 90.0, vig * 0.85 * (1.0 - smoothstep(0.45, 0.72, luma(c))) * (1.0 - accent) - 0.05, 0.55));
 
   // Running late: ink scribbles in from every side
   if (uLate > 0.001) {

@@ -97,7 +97,8 @@ export class Engine implements Sound {
       setInterval(() => this.pump(), 25);
     }
     const c = this.ctx as AudioContext;
-    if (c.state === 'suspended' && !document.hidden) void c.resume();
+    // (an iPhone has a third state, for when a call or the lock screen cut in)
+    if (c.state !== 'running' && !document.hidden) void c.resume();
   }
 
   /** Stop the clock while nobody is looking. */

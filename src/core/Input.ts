@@ -30,8 +30,9 @@ export class Input {
       this.onTouch(false);
       this.onAction(a);
     });
-    // buttons in the overlay count as a gesture too
-    addEventListener('pointerup', () => this.onGesture());
+    // Buttons in the overlay count as a gesture too. Not every browser lets sound start from the same event:
+    // phones may want the finger to have left the glass
+    for (const e of ['pointerup', 'touchend', 'click']) addEventListener(e, () => this.onGesture());
     let id = -1;
     let x = 0;
     let y = 0;

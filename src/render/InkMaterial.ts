@@ -236,7 +236,7 @@ float marks(vec2 uv, float want, float gap, float reach, float weight, uint seed
   float t = v - j;
   vec4 q = dice(id + uint(int(j)) * 7919u);
   if (q.x > want) return 0.0;
-  float press = smoothstep(0.0, 0.14, t) * smoothstep(1.0, 0.5, t);
+  float press = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.5, 1.0, t));
   float mid = 0.5 + (q.y - 0.5) * 0.5 + (t - 0.5) * (q.z - 0.5) * 0.45;
   float d = abs(u - k - mid) * S / w;
   float h = uPen * weight * (0.55 + 0.9 * q.w) * press * keep * 0.5;
