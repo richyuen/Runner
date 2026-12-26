@@ -11,16 +11,17 @@ export class Bot {
   private i = 0;
   private judged = -1;
   private fluffed = false;
+  private did = -1;
 
   reset() {
     this.i = 0;
-    this.judged = -1;
+    this.judged = this.did = -1;
   }
 
   /** `real`: seconds since the last call, by the clock on the wall. Slow motion gives people time to think. */
   drive(p: Player, level: Level, real: number) {
     const path = level.path;
-    while (this.i < path.length && path[this.i]!.s < p.s - 0.3) this.i++;
+    while (this.i < path.length && path[this.i]!.s < p.s - (path[this.i]!.lead === undefined ? 0.3 : 0.9)) this.i++;
     const q = path[this.i];
     if (!q) return;
     if (this.judged !== this.i) {
@@ -31,6 +32,16 @@ export class Bot {
     this.wait -= real;
     if (this.fluffed || this.wait > 0) return;
     const eta = (q.s - p.s) / Math.max(6, p.speed);
+    if (q.lead !== undefined) {
+      // one press for each, though the next may be due before she is past the last
+      const n = path.findIndex((r, i) => i >= this.i && i > this.did && !(r.low && p.y > 0.3));
+      const r = path[n];
+      if (!r || !p.footed || (r.s - p.s) / Math.max(6, p.speed) > r.lead!) return;
+      this.did = n;
+      if (r.way === 'slide') p.down();
+      else p.up();
+      return;
+    }
     // wait until whatever she just passed is behind her before stepping across
     if (p.lane !== q.lane && eta < 0.62 && p.s > q.open) p.move(Math.sign(q.lane - p.lane));
     if ((q.way === 'jump' || q.way === 'bounce') && p.grounded && eta < p.airTime * 0.46 && p.lane === q.lane) p.up();

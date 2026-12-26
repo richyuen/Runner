@@ -249,8 +249,11 @@ export class Stage {
     for (const t of this.tracks.values()) t.build(this.root);
   }
 
-  /** `reach` is how many metres ahead still cast shadows. */
-  update(s: number, behind = 14, ahead = 190, reach = SHADOW_REACH) {
-    for (const t of this.tracks.values()) t.update(s - behind, s + ahead, s, reach);
+  /**
+   * `reach` is how many metres ahead still cast shadows. Looked at from the side, everything is about as far away as
+   * everything else, so all of it is drawn in full.
+   */
+  update(s: number, behind = 14, ahead = 190, reach = SHADOW_REACH, side = false) {
+    for (const t of this.tracks.values()) t.update(s - behind, s + ahead, side ? s + 500 : s, side ? reach - 500 : reach);
   }
 }

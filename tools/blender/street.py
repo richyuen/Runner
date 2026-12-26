@@ -109,7 +109,7 @@ def facade(name, seed, wall, trim, shops=(), floors=6, L=14.0, D=9.0):
             z = f * FH + 1.18
             if f == 0 and shops:
                 continue
-            if ci == balc and f > 0:
+            if ci == balc and f > (1 if shops else 0):       # (not down over the shop signs)
                 bw, bd = 2.5, .95
                 zb = f * FH + .32
                 B.bbox((-bd, y - bw / 2, zb), (0, y + bw / 2, zb + .95), rng.choice([wall, trim, 'pale', 'fog']))
@@ -501,6 +501,19 @@ def bike_row():
 bike_row()
 
 
+def bikes_along():
+    """The same crowd of bicycles from across the road, each turned enough to show its wheels."""
+    rng = random.Random(14)
+    B = MB()
+    for i in range(6):
+        m = xf((rng.uniform(-.08, .08), -1.75 + i * .70, 0), (0, rng.uniform(-9, 9), (142 if i % 3 else 45) + rng.uniform(-9, 9)))
+        whole_bike(B, m, rng.choice(['denim', 'busblue', 'slate', 'bluedark']), rng.uniform(0, 6))
+    return reg(B, 's_bikes', 45)
+
+
+bikes_along()
+
+
 def bike_heap():
     """Shared bikes, dumped. Jump it."""
     rng = random.Random(6)
@@ -618,7 +631,7 @@ sedan()
 sedan('sedan', 'slate', 'char', False)
 
 
-def van():
+def van(name='van', load=True):
     """The bread van: a box on wheels, and half the traffic in any estate."""
     B = MB()
     W = .82
@@ -635,13 +648,15 @@ def van():
     B.add([(-.64, -2.015, 1.10), (.64, -2.015, 1.10), (.60, -1.99, 1.66), (-.60, -1.99, 1.66)], [(0, 1, 2, 3)], 'glass')
     B.add([(.70, 1.83, 1.10), (-.70, 1.83, 1.10), (-.62, 1.40, 1.70), (.62, 1.40, 1.70)], [(0, 1, 2, 3)], 'glass')
     B.bbox((-.25, -2.06, .46), (.25, -2.0, .58), 'cream')
-    B.bbox((-.7, -1.4, 1.95), (.7, .6, 2.0), 'steel')
-    for x, y, h, c in ((-.3, -.9, .42, 'wood'), (.32, -.5, .55, 'brick'), (-.2, .1, .34, 'rust')):
+    for x, y, h, c in () if not load else ((-.3, -.9, .42, 'wood'), (.32, -.5, .55, 'brick'), (-.2, .1, .34, 'rust')):
         B.rbox((x, y, 2.0 + h / 2), (.6, .62, h), c, .03)
-    return reg(B, 'van', 34)
+    if load:
+        B.bbox((-.7, -1.4, 1.95), (.7, .6, 2.0), 'steel')
+    return reg(B, name, 34)
 
 
 van()
+van('s_van', False)         # with nothing on the roof, for running along it
 
 
 def trike():
@@ -880,7 +895,8 @@ bike_rack()
 for o, t in KIT:
     print('%-14s %6d tris' % (o.name, t))
 print('TOTAL', sum(t for _, t in KIT))
-export('street.glb', [o for o, _ in KIT + lod(KIT, {'bike_row': .16, 'facade_a': .34, 'facade_b': .34, 'facade_c': .34, 'facade_d': .34, 'tree_a': .5, 'tree_b': .5, 'tower_a': .4, 'tower_b': .4})])
+# (that last row is only ever seen from a distance)
+export('street.glb', [o for o, _ in KIT + lod(KIT, {'bike_row': .16, 's_bikes': .3, 'facade_a': .34, 'facade_b': .34, 'facade_c': .34, 'facade_d': .34, 'tree_a': .5, 'tree_b': .5, 'tower_a': .4, 'tower_b': .4}) if o.name != 's_bikes'])
 
 out = arg('preview')
 if out:

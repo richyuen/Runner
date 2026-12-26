@@ -87,6 +87,7 @@ uniform vec3 uZenith;
 uniform vec3 uSunGlow;
 uniform float uCloud;
 uniform vec4 uFog;
+uniform float uBack;
 uniform float uHalo;
 
 vec3 sky(vec2 uv) {
@@ -117,7 +118,9 @@ vec2 breaks(vec2 p, vec2 r, vec4 c) {
   float ic = inv(c.z);
   float x = 2.0 * ic - inv(tap(p + vec2(r.x, 0.0), c).z) - inv(tap(p - vec2(r.x, 0.0), c).z);
   float y = 2.0 * ic - inv(tap(p + vec2(0.0, r.y), c).z) - inv(tap(p - vec2(0.0, r.y), c).z);
-  return smoothstep(0.028, 0.05, vec2(max(x, y), max(-x, -y)) / ic);
+  // from further back, through a longer lens, the same step in depth is a smaller part of the way
+  float keen = max(1.0, c.z / (max(c.z, uBack) - uBack * 0.6));
+  return smoothstep(0.028, 0.05, vec2(max(x, y), max(-x, -y)) / ic * keen);
 }
 
 void main() {
@@ -136,7 +139,8 @@ void main() {
   vec2 p1 = vUv + n1 * px * uPen * uLine.z * 1.4;
   vec4 c1 = tap(p1, c0);
   float z1 = c1.z <= 0.0 ? 200.0 : c1.z;
-  float nib = uPen * uLine.x * mix(1.75, 0.85, smoothstep(2.0, 40.0, z1));
+  float off = max(z1 - uBack, 0.0);
+  float nib = uPen * uLine.x * mix(1.75, 0.85, smoothstep(2.0, 40.0, off));
   float wide = max(1.0, nib * (0.55 + 0.9 * press));
   vec2 e = breaks(p1, px * wide, c1);
 
@@ -155,7 +159,7 @@ void main() {
   float line = max(max(e.x, fine), again * 0.75);
 
   // far things are drawn with a lighter hand
-  float fade = exp(-pow(z1 * uFog.x * 0.9, 1.6) * 1.1);
+  float fade = exp(-pow(off * uFog.x * 0.9, 1.6) * 1.1);
   line *= uLine.y * mix(0.05, 1.0, fade);
 
   // gouache: a thin pale contour round whatever matters, so it reads at speed
@@ -182,7 +186,7 @@ void main() {
     line *= 1.0 - lit;
   }
   // pickups are drawn with a finer pen
-  if (col.a > 0.98 && c0.w < 0.0) line *= 1.0 - 0.75 * smoothstep(9.0, 30.0, c0.z);
+  if (col.a > 0.98 && c0.w < 0.0) line *= 1.0 - 0.75 * smoothstep(9.0, 30.0, c0.z - uBack * 0.6);
 
   // a stroke of white over the dark and a stroke of ink over the light
   if (c0.w >= FLECK) {
@@ -215,6 +219,7 @@ uniform vec2 uFoe;
 uniform vec2 uWhip;
 uniform float uPage;
 uniform float uSoft;
+uniform float uBack;
 
 // where a point at this depth has come from since the shutter opened
 vec2 travel(vec2 uv, float z) {
@@ -268,7 +273,7 @@ void main() {
   float hd = abs(hx - hk - 0.5 - (hq.z - 0.5) * 0.5) * uPage * 5.5 * pinch;
   float hw = min(uPage * (0.4 + 1.1 * hq.y), uPage * 5.5 * pinch * 0.25);
   float reach = hq.x * hq.x * hq.x * 2.4;
-  vec2 hv = (travel(vUv, 2.4) - uWhip) * reach;
+  vec2 hv = (travel(vUv, max(2.4, uBack * 0.7)) - uWhip) * reach;
   float hl = length(hv * asp);
   if (hl > 0.003 && hd < hw + 0.5) {
     // The places to look are rungs of a ladder that runs out from the vanishing point, the same one for every
@@ -312,7 +317,9 @@ void main() {
     float k = floor(across);
     uint id = uint(int(k) + 4096) * 613u;
     float start = dice(id).x * 9.0 - uTime * 5.0;
-    float along = log(max(rad, 0.02)) * 2.6 + start;
+    // strokes get longer away from the vanishing point, but not without end: once it is off the page they are all alike
+    float k0 = max(1.0, away);
+    float along = log(max(rad, 0.02) / k0) * 2.6 * k0 + start;
     float j = floor(along);
     vec4 q = dice(id + uint(int(j) + 100000) * 7919u);
     float t = along - j;
@@ -323,7 +330,7 @@ void main() {
     if (mark > 0.0) {
       // ink over what is light and white over what is dark, but one or the other from end to end
       float tone = 0.0;
-      for (int i = 0; i < 4; i++) tone += luma(textureLod(tInk, uFoe + rel / rad * exp((j + 0.35 + 0.15 * float(i) - start) / 2.6) / asp, 0.0).rgb);
+      for (int i = 0; i < 4; i++) tone += luma(textureLod(tInk, uFoe + rel / rad * k0 * exp((j + 0.35 + 0.15 * float(i) - start) / (2.6 * k0)) / asp, 0.0).rgb);
       bool light = tone > 0.8;
       c = mix(c, light ? INK : PAPER * 0.75, mark * (light ? 0.85 : 0.40));
     }
@@ -528,11 +535,11 @@ export class Pipeline {
     const cam = { uInvProj: this.uInvProj, uCamWorld: this.uCamWorld };
     this.ink = new Pass(INK_FRAG, {
       ...shared, ...cam, uRes: u(this.sheet), uPen: U.uPen, tColor: u(this.gbuf.textures[0]), tInfo: u(this.gbuf.textures[1]), uLine: FX.uLine, uCloud: FX.uCloud,
-      uSunDir: U.uSunDir, uHorizon: U.uHorizon, uZenith: U.uZenith, uSunGlow: U.uSunGlow, uFog: U.uFog, uHalo: FX.uHalo,
+      uSunDir: U.uSunDir, uHorizon: U.uHorizon, uZenith: U.uZenith, uSunGlow: U.uSunGlow, uFog: U.uFog, uBack: U.uBack, uHalo: FX.uHalo,
     });
     this.speed = new Pass(SPEED_FRAG, {
       ...shared, ...cam, tInk: u(this.inkRT.texture), tInfo: u(this.gbuf.textures[1]), uPrevVP: this.uPrevVP, uHeroId: u(HERO_ID),
-      uStreak: FX.uStreak, uFoe: FX.uFoe, uWhip: FX.uWhip, uPage: this.uPage, uSoft: this.uSoft,
+      uStreak: FX.uStreak, uFoe: FX.uFoe, uWhip: FX.uWhip, uPage: this.uPage, uSoft: this.uSoft, uBack: U.uBack,
     });
     this.final = new Pass(FINAL_FRAG, {
       ...shared, tImg: u(this.speedRT.texture), uSteps: this.uSteps, uPage: this.uPage, uBurst: FX.uBurst, uFlash: FX.uFlash, uWipe: FX.uWipe, uLate: FX.uLate,
@@ -637,7 +644,7 @@ export class Pipeline {
       const f = velocity.clone().transformDirection(camera.matrixWorldInverse);
       const w = Math.max(Math.abs(f.z), 0.02) * (f.z > 0 ? -1 : 1);
       const e = camera.projectionMatrix.elements;
-      FX.uFoe.value.set(((f.x * e[0]!) / w) * 0.5 + 0.5, ((f.y * e[5]!) / w) * 0.5 + 0.5);
+      FX.uFoe.value.set(((f.x * e[0]!) / w - e[8]!) * 0.5 + 0.5, ((f.y * e[5]!) / w - e[9]!) * 0.5 + 0.5);
       U.uThin.value = (1.25 * U.uPen.value) / e[5]! / this.sheet.y;
     }
     // much to one side of the middle, and a burst would leave the other half of a wide page black

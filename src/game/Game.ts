@@ -4,7 +4,7 @@ import { type ClipName, Hero } from '../actors/Hero';
 import { BEAT } from '../audio/score';
 import type { Sfx, Sound } from '../audio/Sound';
 import type { Action, Input } from '../core/Input';
-import { clamp, damp, lerp, Rng, smooth } from '../core/math';
+import { clamp, damp, easeInOut, lerp, Rng, smooth } from '../core/math';
 import { Particles } from '../fx/Particles';
 import type { Assets } from '../render/Assets';
 import { FX, type Pipeline, SUN_SPAN } from '../render/Pipeline';
@@ -16,12 +16,14 @@ import { Sky } from '../world/Weather';
 import { Bot } from './Bot';
 import { contact } from './collide';
 import { BESIDE, Cuts } from './cuts';
-import { cost, cruise, ease, legBonus, lift } from './days';
+import { cost, ease, legBonus, lift } from './days';
 import { Juice } from './Juice';
-import { buildLevel, drift, type Level, type Obstacle } from './Level';
+import { ASIDE } from './kinds';
+import { drift, type Level, type Obstacle } from './Level';
 import { Player } from './Player';
-import { type Angle, Rig, type Room } from './Rig';
-import { ORDER, type Zone, type ZoneId, ZONES } from './zones';
+import { type Angle, angle, Rig, type Room } from './Rig';
+import { layout, terrain, topOf } from './side';
+import { layOut, ORDER, speedOf, type Zone, type ZoneId, ZONES } from './zones';
 
 /** Seconds on the clock when the alarm goes off. */
 const START = 30;
@@ -71,6 +73,8 @@ interface Fling {
   wz: number;
   t: number;
   floor: number;
+  /** It hangs from something and cannot leave: how far it swings, in radians. */
+  swing?: number;
 }
 
 export class Game {
@@ -141,6 +145,8 @@ export class Game {
   fresh = false;
   /** The zone's own bus or train, for cuts that need to put another in its place. */
   vehicles: Placed[] = [];
+  /** What she is doing instead of whatever her feet are doing. */
+  gesture: ClipName | null = null;
   /** Seeds every day. Fixed for tests, random for play. */
   seed = (Math.random() * 1e9) | 0;
 
@@ -149,7 +155,7 @@ export class Game {
     this.bike = new Bike(assets);
     this.hero.body.add(this.bike.root);
     // Walls, ceilings and desks let the light through. Where it falls indoors is up to a louvre outside, which nobody sees
-    this.stage = new Stage(assets, (p) => !/^(platform|stairs|off_floor|off_wall|off_window|pod_.)$/.test(p));
+    this.stage = new Stage(assets, (p) => !/^(platform|stairs|pod_.*|s_(hall|plat|stairs|under|wipe|trunk).*)$/.test(p));
     // only slim things out there cast shadows, or the buildings would keep the sun out for good
     this.outside = new Stage(assets, (p) => /^(pole|tree|lamp|span)/.test(p), true);
     this.cuts = new Cuts(this);
@@ -183,10 +189,11 @@ export class Game {
     if (this.state === 'cut') this.skip = true;
     if (this.state === 'title' && (a === 'start' || a === 'up')) this.begin();
     else if (this.state === 'late' && this.lateFor > 0.7 && (a === 'start' || a === 'up')) this.begin();
-    if (this.state !== 'run') return;
+    if (this.state !== 'run' || this.gesture) return;
     if (a === 'left') this.player.move(-1);
     else if (a === 'right') this.player.move(1);
-    else if (a === 'up') this.player.up();
+    // a tap will do for a jump
+    else if (a === 'up' || a === 'start') this.player.up();
     else if (a === 'down') this.player.down();
   }
   lateFor = 0;
@@ -216,6 +223,12 @@ export class Game {
       this.rig.bump(-1.6);
     };
     p.onLand = (hard) => {
+      if (this.gesture) {
+        // on her front, in the wet
+        this.audio.sfx('splash', 1, 0.8);
+        this.bits.splash(p.x, at(), -p.s - 0.5, 26, p.speed * 0.6, 1.1);
+        return this.rig.bump(-4);
+      }
       this.audio.sfx('land', clamp(hard / 14, 0.4, 1));
       this.bits.dust(p.x, at(), -p.s, 9, clamp(hard / 8, 0.8, 1.9), p.speed);
       this.rig.bump(-clamp(hard / 3.4, 1.5, 5));
@@ -306,13 +319,14 @@ export class Game {
   }
 
   look(name: LookName, outdoors = false) {
-    applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name], name === 'street' || name === 'bike');
+    applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name], /^(street|bike)/.test(name));
   }
 
   /** Cut to a zone. */
   enter(id: ZoneId) {
     this.build(id);
     const z = this.zone;
+    this.hud.side(!!z.side);
     this.hud.slam(z.glyph, z.word, BESIDE[id]);
     // every day is a little higher and tighter than the last
     this.audio.section(z.music, Math.min(6, this.day - 1));
@@ -340,7 +354,8 @@ export class Game {
         this.frame(0, s);
         this.pose(0);
         this.camera(0, 0);
-        this.stage.update(s, 75, this.zone.ahead);
+        if (this.zone.side) this.pan(s);
+        else this.stage.update(s, 75, this.zone.ahead);
         this.sky.update(0, this.rig.cam.position, this.wind);
         this.bits.update(0.02);
         this.draw();
@@ -360,26 +375,21 @@ export class Game {
     this.staged = false;
     this.fresh = true;
     this.vehicles = [];
+    this.gesture = null;
     FX.span = SUN_SPAN;
-    const speed = cruise(this.day) * z.pace;
+    const speed = speedOf(z, this.day, this.rig.aspect);
     const rng = new Rng(this.seed + this.day * 7919 + ORDER.indexOf(id) * 131);
-    const keep = this.player.lane;
-    this.player.reset(z.spacing, speed);
-    if (id === 'bike' || id === 'station') {
-      this.player.lane = this.player.fromLane = keep;
-      this.player.x = (keep - 1) * z.spacing;
-    }
-    this.player.speed = speed * 0.9;
     this.stage.clear();
     this.stage.root.visible = true;
     this.outside.root.visible = id === 'bus' || id === 'train';
-    const spec = { ...z, script: z.script?.(this.day) };
-    this.level = buildLevel(spec, this.stage, rng, speed, this.day, z.ground);
+    this.level = layOut(z, this.stage, rng, speed, this.day);
+    this.player.reset(z.spacing, speed, z.side ? terrain(this.level) : null);
+    this.player.speed = speed * 0.9;
     this.frame = z.setup(this, rng, this.level.length);
     this.stage.build();
     this.look(z.look, z.outdoors);
     const open = id === 'street' || id === 'bike';
-    this.sky.set(this.weather, open);
+    this.sky.set(this.weather, open, !!z.side);
     this.bits.wet = open && this.weather === 'rain';
     this.first = this.tickHead = 0;
     this.bot.reset();
@@ -398,7 +408,23 @@ export class Game {
     this.bike.root.visible = id === 'bike';
     this.hero.play(id === 'bike' ? 'bike' : 'run', 60, true);
     this.hero.snap();
-    this.rig.cut(this.angles[0]!);
+    this.rig.cut(this.angles[0] ?? angle());
+  }
+
+  /** From the side: only what is on the page, or about to throw its shadow on it. */
+  pan(s: number) {
+    const { wide, at } = layout(this.rig.aspect);
+    // the backdrop is further off than she is, so there is more of it to be seen
+    const deep = this.zone.id === 'street' ? 2.4 : 1.6;
+    const spare = this.zone.id === 'office' ? 7 : 14;
+    this.stage.update(s, wide * at * deep + spare, wide * (1 - at) * deep + spare, undefined, true);
+  }
+
+  /** Flat out, after something she is not going to catch. */
+  lunge() {
+    this.gesture = 'lunge';
+    this.player.jump(0.6);
+    this.sfx('whoosh', 0.7, 1.2);
   }
 
   showOutside(at: number, s: number, y = 0) {
@@ -441,7 +467,8 @@ export class Game {
     this.teach();
     this.pose(dt);
     this.camera(real, dt);
-    this.stage.update(p.s, this.leading ? 75 : 13, z.ahead);
+    if (z.side) this.pan(p.s);
+    else this.stage.update(p.s, this.leading ? 75 : 13, z.ahead);
 
     this.juice.late = smooth(9, 0, this.left) * 0.85;
     this.audio.tension(smooth(12, 1, this.left));
@@ -467,12 +494,13 @@ export class Game {
       if (!o.awake) {
         if (p.s < o.wakeAt) continue;
         o.awake = true;
-        if (o.name === 'oncoming' || o.name === 'courier') this.sfx('horn', o.name === 'courier' ? 0.35 : 0.6, o.name === 'courier' ? 1.7 : 1);
+        const small = /courier/.test(o.name);
+        if (small || /oncoming/.test(o.name)) this.sfx('horn', small ? 0.35 : 0.6, small ? 1.7 : 1);
       }
       drift(o, p, dt);
       for (const q of o.props) {
         q.s = o.s;
-        if (o.name === 'chair') q.ry += dt * 5;
+        if (o.name === 's_chair') q.ry += dt * 5;
       }
       if (o.name === 'walker') o.props.forEach((q, i) => (q.hidden = i !== step));
     }
@@ -502,7 +530,8 @@ export class Game {
         this.sfx('land', 0.8, 0.7);
         this.squash(o);
         o.touch = 0;
-      } else if (c === 'hit') {
+      } else if (c === 'ledge') this.climb(o);
+      else if (c === 'hit') {
         const side = p.prevS > o.s - o.kind.l && p.sinceLane < 0.25;
         if (this.rush > 0) this.bowl(o);
         else if (this.inv > 0) this.shrug(o, side);
@@ -516,6 +545,16 @@ export class Game {
     }
   }
 
+  /** Up onto it by her hands. */
+  private climb(o: Obstacle) {
+    const p = this.player;
+    p.mount(topOf(o, p.s));
+    o.touch = 0;
+    this.sfx('jump', 0.7, 1.2);
+    this.sfx('bump', 0.35, 1.5);
+    this.bits.dust(p.x, this.zone.ground(p.s) + topOf(o, p.s), -p.s - 0.3, 5, 1, p.speed);
+  }
+
   /** Something she got past. */
   private cleared(o: Obstacle) {
     const p = this.player;
@@ -523,6 +562,7 @@ export class Game {
     if (this.rush > 0) return;
     const mine = o.lane === p.lane || o.kind.span === 'full';
     if (o.kind.way === 'jump' || o.kind.way === 'slide') this.learned[o.kind.way] += mine ? 1 : 0;
+    else if (o.kind.way === 'ride') this.learned.jump++;
     else if (o.lane === p.fromLane && !mine && p.sinceLane < 2.2) this.learned.side++;
     const speed = Math.max(8, p.speed);
     const since = (o.kind.l * 2 + 0.4) / speed;
@@ -530,7 +570,8 @@ export class Game {
       if (o.lane === p.fromLane && p.lane !== o.lane && p.sinceLane - since < 0.17) this.style('Close', 60, true);
       else if ((o.kind.move ?? 0) > 5 && Math.abs(o.x - p.x) < o.kind.w + 1.6) this.style('Close', 60, true);
     } else if (mine) {
-      if (o.kind.way === 'jump' && !p.grounded && p.sinceJump - since < 0.15) this.style('Late jump', 50, true);
+      if ((o.kind.move ?? 0) > 4) this.style('Close', 60, true);
+      else if (o.kind.way === 'jump' && !p.grounded && p.sinceJump - since < 0.15) this.style('Late jump', 50, true);
       else if (o.kind.way === 'slide' && p.sliding > 0 && p.sinceSlide - since < 0.12) this.style('Limbo', 50, true);
     }
   }
@@ -557,7 +598,7 @@ export class Game {
     this.combo = 0;
     const g = this.zone.ground(p.s);
     const w = o.kind.way;
-    this.learned[w === 'jump' || w === 'slide' ? w : 'side'] = 0;
+    this.learned[w === 'jump' || w === 'slide' ? w : w === 'ride' ? 'jump' : 'side'] = 0;
     this.inv = 1.15;
     let lost: number;
     if (side && (w === 'block' || w === 'bounce')) {
@@ -573,18 +614,25 @@ export class Game {
       o.hit = false;
       o.touch = 0;
       if (o.kind.l < 1) this.fling(o, 0.35, Math.sign(o.x - p.x));
-    } else if (w === 'block' || w === 'bounce') {
+    } else if (w === 'block' || w === 'bounce' || w === 'ride') {
       lost = cost('crash', this.day);
       p.trip(0.12);
       p.speed = -4.5;
       p.s = Math.min(p.s, o.s - o.kind.l - 0.25);
+      if (w === 'ride') {
+        // there is no way round it: she picks herself up and climbs over
+        o.hit = false;
+        o.touch = 0;
+        this.inv = 1.7;
+      }
       this.juice.shake(1);
       this.juice.hitstop(0.09);
       this.juice.burst(0.85, 5);
       this.juice.invert = 0.7;
       this.bits.splat(p.x, g + 1.1, -p.s - 0.4, 18, 6.5);
       this.sfx('crash');
-      if (o.kind.l < 1.1) this.fling(o, 0.8);
+      if (w === 'ride') this.squash(o, 0.94);
+      else if (o.kind.l < 1.1) this.fling(o, 0.8);
       else this.dodge(o);
     } else {
       lost = cost('trip', this.day);
@@ -604,6 +652,7 @@ export class Game {
   private shrug(o: Obstacle, side: boolean) {
     const p = this.player;
     if (side && (o.kind.way === 'block' || o.kind.way === 'bounce')) p.shove();
+    else if (o.kind.way === 'ride') this.climb(o);
     else if (o.lane === p.lane || o.kind.span === 'full') {
       o.hit = true;
       if (o.kind.l < 1.1) this.fling(o, 0.4);
@@ -644,16 +693,22 @@ export class Game {
     this.hud.pop('Smash', 'good');
   }
 
-  private squash(o: Obstacle) {
+  private squash(o: Obstacle, sy = 0.86) {
     for (const q of o.props) {
-      q.sy = 0.86;
+      q.sy = sy;
       q.track.write(q);
     }
   }
 
   private fling(o: Obstacle, k: number, dir = 0) {
     const p = this.player;
+    // seen from the side, things have to fly away from the page: towards it they would hide what comes next
+    if (this.zone.side) dir ||= -1;
     for (const q of o.props) {
+      if (this.zone.side && o.kind.way === 'slide' && q.y > 5) {
+        this.flings.push({ p: q, vx: 0, vy: 0, vs: 0, wx: 0, wy: 0, wz: 0, t: 0, floor: 0, swing: 0.1 + 0.16 * Math.min(1, k) });
+        continue;
+      }
       const side = dir || Math.sign(q.x - p.x + (Math.random() - 0.5) * 0.4) || 1;
       const heavy = o.kind.l > 1.2 ? 0.6 : 1;
       this.flings.push({
@@ -669,6 +724,14 @@ export class Game {
     let wall = Infinity;
     for (const o of this.level.obstacles) {
       if (o.hit || o.s + o.kind.l < p.s || o.s - o.kind.l > p.s + 9 || Math.abs(o.x - p.x) > o.kind.w + 0.35) continue;
+      if (this.zone.side) {
+        // she goes down under what hangs there, stays on top of what she is on, and stops short of what she would have to climb
+        if (o.kind.way === 'slide' || o.kind.aside) continue;
+        if (o.kind.top) {
+          if (o.s - o.kind.l > p.s || p.y < topOf(o, p.s) - 0.3) wall = Math.min(wall, Math.max(p.s, o.s - o.kind.l - 0.7));
+          continue;
+        }
+      }
       o.hit = true;
       if (o.kind.l > 1.2 || o.kind.way === 'block') wall = Math.min(wall, Math.max(p.s, o.s - o.kind.l - 0.7));
       else this.fling(o, 0.8);
@@ -684,6 +747,12 @@ export class Game {
     for (let i = this.flings.length - 1; i >= 0; i--) {
       const f = this.flings[i]!;
       f.t += dt;
+      if (f.swing) {
+        f.p.rx = f.swing * Math.sin(f.t * 5.2) * Math.exp(-f.t * 0.9);
+        f.p.track.write(f.p);
+        if (f.t > 4) this.flings.splice(i, 1);
+        continue;
+      }
       f.vy -= 17 * dt;
       f.p.s += f.vs * dt;
       f.p.x += f.vx * dt;
@@ -709,14 +778,19 @@ export class Game {
     const list = this.level.pickups;
     const g = this.zone.ground(p.s);
     while (this.tickHead < list.length && list[this.tickHead]!.s < p.s - 6) this.tickHead++;
+    this.tickSpin += dt * 6;
     const reach = this.rush > 0 ? 3.4 : 1.12;
+    // from the side it can be seen whether she touches them; elsewhere she gets the benefit of the doubt
+    const tall = !this.zone.side ? 1.25 : this.rush > 0 ? 2.8 : 1;
     for (let i = this.tickHead; i < list.length; i++) {
       const t = list[i]!;
       if (t.s > p.s + 120) break;
       if (t.taken) continue;
-      t.prop.ry += dt * 5.5;
+      // from the side they keep their faces to the page
+      if (this.zone.side) t.prop.ry = Math.PI / 2 + Math.sin(this.tickSpin + t.s) * 0.8;
+      else t.prop.ry += dt * 5.5;
       if (t.s > p.s + 1.5 || t.s < p.prevS - 1.2) continue;
-      if (Math.abs(t.x - p.x) > reach || Math.abs(t.y - (p.y + p.height * 0.55)) > 1.25) continue;
+      if (Math.abs(t.x - p.x) > reach || Math.abs(t.y - (p.y + p.height * 0.55)) > tall) continue;
       t.taken = t.prop.hidden = true;
       this.bits.spark(t.x, t.y + g, -t.s, t.coffee ? 14 : 5, p.speed);
       if (t.coffee) this.drink();
@@ -733,6 +807,7 @@ export class Game {
   }
   private ticks = 0;
   private tickT = 0;
+  private tickSpin = 0;
 
   private drink() {
     this.rush = RUSH_TIME;
@@ -750,6 +825,7 @@ export class Game {
    */
   private teach() {
     const p = this.player;
+    if (this.zone.side) return this.teachSide();
     const x = (p.lane - 1) * p.spacing;
     const speed = Math.max(8, p.speed);
     // gone for a blink after a sidestep: if it is still there afterwards, one was not enough
@@ -775,6 +851,22 @@ export class Game {
     if (!this.learned.side && open && near < 0.36) this.juice.hold(0.05);
   }
 
+  /** The same where there is only one way to go: the course knows what to do next, and when. */
+  private teachSide() {
+    const p = this.player;
+    const speed = Math.max(8, p.speed);
+    const q = this.day > 1 || this.auto || this.intro < 0.7 || !p.footed ? undefined : this.level.path.find((r) => r.s > p.s && !(r.low && p.y > 0.3));
+    // seconds until it is time
+    const due = q ? (q.s - p.s) / speed - q.lead! : 9;
+    const o = q && this.level.obstacles.find((r) => !r.hit && r.s + r.kind.l > q.s - 0.5);
+    if (!q || !o || due > 1.3 || due + q.lead! < Math.max(this.rush, this.inv)) return this.hud.hint(null);
+    const way = q.way === 'slide' ? 'slide' : 'jump';
+    if (this.learned[way] >= LEARNED || (way === 'slide' && p.sliding > 0)) return this.hud.hint(null);
+    this.hud.hint(way === 'jump' ? 'up' : 'down', due < 0.2);
+    // there is a little time yet after the best moment has gone: that passes slowly, and until it has worked once hardly at all
+    if (due < 0.03 && due > -q.lead! * 0.55) this.juice.hold(this.learned[way] ? 0.35 : 0.05);
+  }
+
   // ---------------------------------------------------------------- how she moves
 
   private pose(dt: number) {
@@ -783,7 +875,9 @@ export class Game {
     const g = this.zone.ground(p.s);
     const riding = this.zone.id === 'bike';
     const slope = (this.zone.ground(p.s + 0.5) - this.zone.ground(p.s - 0.5)) * 0.35;
-    h.root.position.set(p.x, g + p.y, -p.s);
+    // what stands a little behind her way is easier to stay on top of from a little further in
+    this.inset = damp(this.inset, this.zone.side && this.level.obstacles.some((o) => o.kind.aside && Math.abs(o.s - p.s) < o.kind.l && p.y > o.kind.y1 - 0.5) ? -ASIDE + 0.5 : 0, 12, dt);
+    h.root.position.set(p.x + this.inset, g + p.y, -p.s);
     let clip: ClipName = riding ? 'bike' : 'run';
     if (riding) {
       h.rate = 0.75 + p.speed * 0.022;
@@ -801,29 +895,41 @@ export class Game {
       if (!p.grounded) clip = p.bounced ? 'vault' : this.zone.id === 'train' || this.zone.id === 'bus' ? 'hang' : 'jump';
       else if (p.sliding > 0) clip = 'slide';
       else if (p.tripping) clip = 'trip';
+      clip = this.gesture ?? clip;
       const d = h.duration(clip);
       h.rate = clip === 'run' ? 0.92 + p.speed * 0.023 : clip === 'slide' ? 1 : clip === 'trip' ? d / 0.55 : d / p.airTime;
       h.body.rotation.z = damp(h.body.rotation.z, clamp(-p.vx * 0.036, -0.42, 0.42), 22, dt);
       h.body.rotation.y = damp(h.body.rotation.y, clamp(-p.vx * 0.045, -0.6, 0.6), 22, dt);
       h.body.rotation.x = damp(h.body.rotation.x, slope, 14, dt);
     }
-    if (h.playing !== clip) h.play(clip, clip === 'run' ? 18 : 34, true);
+    if (h.playing !== clip) {
+      h.play(clip, clip === 'run' ? 18 : 34, true);
+      // off the end of a roof she is already on her way down
+      if (p.fell) h.seek(0.5);
+    }
     // smears: she leaves herself behind when she darts, leaps or bolts
     const fast = clamp((p.speed - 14) / 26);
-    h.smear.value.set(-p.vx * 0.021, -p.vy * 0.012, 0.05 + fast * 0.26 + (this.rush > 0 ? 0.4 : 0));
+    // (from the side there is all of it to be seen, and less will do)
+    h.smear.value.set(-p.vx * 0.021, -p.vy * 0.012, (0.05 + fast * 0.26 + (this.rush > 0 ? 0.4 : 0)) * (this.zone.side ? 0.5 : 1));
     this.wind.set(-p.vx * 0.5, -p.vy * 0.35, p.speed * (p.grounded ? 1 : 0.9));
     h.update(dt, this.wind);
 
-    if (p.grounded && !riding && p.sliding <= 0) {
+    const feet = g + p.y;
+    if (this.gesture) {
+      if (p.grounded && Math.random() < dt * 70) this.bits.splash(p.x, feet, -p.s - 0.7, 3, p.speed * 0.5, 0.7);
+    } else if (p.grounded && !riding && p.sliding <= 0) {
       const half = Math.floor(h.phase * 2);
       if (half !== this.lastStep) {
         this.lastStep = half;
         this.sfx('step', 0.6, half ? 1 : 0.92);
-        this.bits.dust(p.x + (half ? 0.1 : -0.1), g, -p.s + 0.1, 1, 0.55, p.speed);
+        this.bits.dust(p.x + (half ? 0.1 : -0.1), feet, -p.s + 0.1, 1, 0.55, p.speed);
       }
     }
-    if (p.sliding > 0 && Math.random() < dt * 60) this.bits.dust(p.x, g, -p.s - 0.2, 1, 0.9, p.speed * 0.6);
+    if (p.sliding > 0 && Math.random() < dt * 60) this.bits.dust(p.x, feet, -p.s - 0.2, 1, 0.9, p.speed * 0.6);
   }
+
+  /** How far to the side of her way she is drawn. */
+  private inset = 0;
 
   private gap: Room = { lo: 0, hi: 0, soonLo: 0, soonHi: 0, floor: 0, roof: 0 };
   /**
@@ -872,6 +978,16 @@ export class Game {
     const p = this.player;
     const z = this.zone;
     this.intro += real;
+    if (z.side) {
+      // it opens right up close, and pulls out on the beat
+      const close = this.juice.calm ? 0 : 1 - easeInOut(clamp((this.intro - 0.9 * BEAT) / (1.5 * BEAT)));
+      this.leading = close > 0.2;
+      this.rig.side(dt, { s: p.s, y: p.y, speed: p.speed, rush: this.rush > 0 ? 1 : 0, ground: z.ground, close });
+      FX.shutter = 1 / (this.rush > 0 ? 46 : 72);
+      this.drift.set(0, 0, -p.speed);
+      this.focus.set(-3, z.ground(p.s + 5), -p.s - 6);
+      return;
+    }
     if (!this.juice.calm) {
       // cuts land on the beat: the band came in with the zone, and both run on real time
       const beat = Math.floor(this.intro / BEAT);

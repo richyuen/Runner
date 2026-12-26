@@ -11,6 +11,8 @@ export interface Obstacle {
   /** Where it was generated; movers drift away from here once they wake up. */
   s0: number;
   x: number;
+  /** How far off the ground it stands or hangs, on top of what its kind says. */
+  y: number;
   lane: number;
   props: Placed[];
   awake: boolean;
@@ -38,6 +40,10 @@ export interface Step {
   /** From here on it is safe to step across. */
   open: number;
   way: Way | null;
+  /** How many seconds before she gets there to do it, where that is not simply a matter of the middle of the leap. */
+  lead?: number;
+  /** Only if she is on the ground, having missed whatever was meant to bring her here higher up. */
+  low?: boolean;
 }
 
 export type Row = readonly [gap: number, left: KindName | null, middle: KindName | null, right: KindName | null, lane: number];
@@ -52,8 +58,6 @@ export interface LevelSpec {
   tail: number;
   /** Rows placed before the random ones: seconds since the last, what goes in each lane, lane to take. */
   script?: readonly Row[];
-  /** Stretches to leave empty, such as stairs. */
-  clear?: readonly (readonly [number, number])[];
   /** How crowded the unsafe lanes are, 0..1 */
   fill: number;
   /** Fill the space between rows with people wherever she has no business being. */
@@ -69,6 +73,14 @@ export interface Level {
 
 /** Movers set off when she is this close, so they always meet her where the generator meant them to. */
 const WAKE = 62;
+
+/** Where to start something off so that it meets her at `s`, and how far along she is when it sets off. */
+export function inWay(kind: Kind, s: number, speed: number) {
+  if (!kind.move) return { at: s, wakeAt: -1 };
+  const at = s + (kind.move * WAKE) / (speed + kind.move);
+  // too near the start for a full run-up: set off with her instead
+  return at < WAKE ? { at: s + (kind.move * s) / speed, wakeAt: 0 } : { at, wakeAt: at - WAKE };
+}
 
 /**
  * Traffic keeps time with her rather than with the clock. Coffee and stumbles would otherwise have her meet it
@@ -91,7 +103,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
   const path: Step[] = [];
   const usable = spec.kinds.filter((k) => ((KINDS[k] as Kind).day ?? 1) <= day);
   const pool = (test: (k: Kind) => unknown) => usable.map((k) => [k, KINDS[k].weight] as const).filter(([k, w]) => w > 0 && test(KINDS[k]));
-  const pools: Record<Way, (readonly [KindName, number])[]> = {
+  const pools: Record<Exclude<Way, 'ride'>, (readonly [KindName, number])[]> = {
     jump: pool((k) => k.way === 'jump'),
     slide: pool((k) => k.way === 'slide' && k.span !== 'full'),
     block: pool((k) => k.way === 'block'),
@@ -105,26 +117,16 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
   const put = (name: KindName, s: number, lane: number) => {
     const kind = KINDS[name] as Kind;
     const x = kind.span === 'full' ? 0 : xOf(lane);
-    let at = s;
-    let wakeAt = -1;
-    if (kind.move) {
-      // start it off just far enough away that it meets her at s
-      at = s + (kind.move * WAKE) / (speed + kind.move);
-      wakeAt = at - WAKE;
-      if (wakeAt < 0) {
-        // too near the start for a full run-up: set off with her instead
-        wakeAt = 0;
-        at = s + (kind.move * s) / speed;
-      }
-      busy[lane] = Math.max(busy[lane]!, Math.max(at, s) + kind.l + 3);
-    }
+    // start it off just far enough away that it meets her at s
+    const { at, wakeAt } = inWay(kind, s, speed);
+    if (kind.move) busy[lane] = Math.max(busy[lane]!, Math.max(at, s) + kind.l + 3);
     const props = kind.put(stage as Stage, at, x, rng);
     const y = ground(at);
     for (const p of props) {
       p.y += y;
       p.inst[3] = 1;
     }
-    obstacles.push({ kind, name, s: at, s0: s, x, lane, props, awake: !kind.move, wakeAt, hit: false, passed: false, touch: 0 });
+    obstacles.push({ kind, name, s: at, s0: s, x, y: 0, lane, props, awake: !kind.move, wakeAt, hit: false, passed: false, touch: 0 });
     // how much road goes by while she gets from one end of it to the other
     const pass = (2 * kind.l * speed) / (speed + (kind.move ?? 0));
     for (let l = 0; l < 3; l++) if (l === lane || kind.span === 'full') busy[l] = Math.max(busy[l]!, s - kind.l + pass);
@@ -180,8 +182,6 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     // never ask for the next move while she is still in the air from the last one
     const last = path[path.length - 1]?.way;
     if (last === 'jump' || last === 'bounce') s = Math.max(s, prev + (airTimeAt(speed) * (last === 'bounce' ? 1.12 : 1) + 0.07) * speed);
-    const skip = spec.clear?.find(([a, b]) => s > a - 4 && s < b);
-    if (skip) s = skip[1];
     if (s > end) break;
     sinceWide++;
     sinceTrail++;
@@ -213,7 +213,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     // a sidestep and a leap in one breath is for later on, and so is finding out what taxis are good for
     const both = to === lane || !rng.chance(easy);
     const r = both ? rng.next() : 1;
-    const act: Way | null = r < 0.22 && pools.jump.length ? 'jump' : r < 0.36 && pools.slide.length ? 'slide' : r < 0.47 && day > 1 && pools.bounce.length ? 'bounce' : null;
+    const act: Exclude<Way, 'ride'> | null = r < 0.22 && pools.jump.length ? 'jump' : r < 0.36 && pools.slide.length ? 'slide' : r < 0.47 && day > 1 && pools.bounce.length ? 'bounce' : null;
     const from = Math.max(prev + 2.4, busy[to]! + 0.6);
     const fill = clamp(spec.fill * (1 - 0.35 * easy) + hard * 0.25);
     for (let l = 0; l < 3; l++) {
@@ -225,7 +225,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
       // the lane she is leaving is always filled, or there would be no reason to go
       if (l !== lane && !rng.chance(fill)) continue;
       const q = rng.next();
-      const way: Way = q < 0.62 || (l === lane && to !== lane) ? 'block' : q < 0.76 && pools.jump.length ? 'jump' : q < 0.86 && pools.slide.length ? 'slide' : pools.bounce.length ? 'bounce' : 'block';
+      const way: Exclude<Way, 'ride'> = q < 0.62 || (l === lane && to !== lane) ? 'block' : q < 0.76 && pools.jump.length ? 'jump' : q < 0.86 && pools.slide.length ? 'slide' : pools.bounce.length ? 'bounce' : 'block';
       const list = pools[way].filter(([k]) => s + (KINDS[k] as Kind).l * 2 < end);
       if (!list.length) continue;
       const k = rng.weighted(list);

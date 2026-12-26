@@ -34,8 +34,16 @@ const street: Look = {
   line: [1, 0.95, 1.5, 0.3], grade: [0.66, 1.12, 0.03, 0.42], shadowTint: '#20303a', lightTint: '#f8eed4', hatch: 1, cloud: 0.7, lamps: 0, shadow: 0.96,
 };
 
+/** From the side the sun is behind the camera and a little behind her, so that what she runs past is lit and she is as well. Haze starts at her line. */
+const side = { sun: [0.5, 0.6, 0.34] as [number, number, number], fog: [0.03, 1.5, 0.97, 0.006] as [number, number, number, number] };
+
 export const LOOKS = {
   street,
+  // before the sun has got to it, with last night's rain still on the road: hers is the only colour in it
+  streetside: {
+    ...street, ...side, lit: [0.86, 0.9, 0.93], shade: [0.46, 0.55, 0.63], horizon: '#a9b5b8', zenith: '#6f858e', glow: '#c9d0cb', fog: [0.04, 1.5, 0.97, 0.006],
+    grade: [0.6, 1.16, 0.0, 0.5], shadowTint: '#182831', lightTint: '#eef0e2', hatch: 1.1, wet: 0.7,
+  },
   bike: { ...street, sun: [-0.42, 0.52, 0.5], lit: [1.32, 1.2, 0.98], shade: [0.56, 0.65, 0.72], horizon: '#dcd9c4' },
   bus: {
     sun: [0.84, 0.42, -0.2], lit: [1.42, 1.28, 1.02], shade: [0.62, 0.69, 0.74], bounce: [0.05, 0.05, 0.05],
@@ -47,15 +55,20 @@ export const LOOKS = {
     horizon: '#a9b6b3', zenith: '#5d7076', glow: '#c9d0c4', fog: [0.0125, 1.5, 0.95, 0.0],
     line: [1, 0.95, 1.5, 0.4], grade: [0.5, 1.2, 0.01, 0.55], shadowTint: '#1a2930', lightTint: '#eef0dc', hatch: 1.05, cloud: 0, lamps: 1, shadow: 1,
   },
+  stationside: {
+    sun: [0.62, 0.62, 0.3], lit: [1.36, 1.27, 1.07], shade: [0.6, 0.67, 0.72], bounce: [0.03, 0.035, 0.035],
+    horizon: '#a9b6b3', zenith: '#5d7076', glow: '#c9d0c4', fog: [0.02, 1.5, 0.9, 0.0],
+    line: [1, 0.95, 1.5, 0.4], grade: [0.55, 1.18, 0.01, 0.5], shadowTint: '#1a2930', lightTint: '#faf3e0', hatch: 0.85, cloud: 0, lamps: 1, shadow: 1,
+  },
   train: {
     sun: [-0.84, 0.44, 0.16], lit: [1.46, 1.29, 1.0], shade: [0.5, 0.57, 0.63], bounce: [0.04, 0.045, 0.05],
     horizon: '#dedbc9', zenith: '#8fa4a9', glow: '#fff2d2', fog: [0.0135, 1.45, 0.96, 0.0],
     line: [1.05, 0.96, 1.6, 0.62], grade: [0.56, 1.2, 0.0, 0.6], shadowTint: '#17232c', lightTint: '#faeed0', hatch: 1.1, cloud: 0.5, lamps: 0.8, shadow: 1,
   },
-  office: {
-    sun: [-0.95, 0.17, 0.24], lit: [1.42, 1.3, 1.04], shade: [0.6, 0.67, 0.7], bounce: [0.04, 0.045, 0.045],
-    horizon: '#cdd5cf', zenith: '#a0b0b0', glow: '#f6f2df', fog: [0.0125, 1.5, 0.95, 0.0],
-    line: [1, 0.95, 1.5, 0.35], grade: [0.52, 1.14, 0.03, 0.42], shadowTint: '#22323a', lightTint: '#f4f1df', hatch: 0.95, cloud: 0, lamps: 1, shadow: 1,
+  officeside: {
+    sun: [0.66, 0.5, 0.42], lit: [1.34, 1.25, 1.04], shade: [0.55, 0.62, 0.66], bounce: [0.04, 0.045, 0.045],
+    horizon: '#b9c4c0', zenith: '#8c9c9e', glow: '#e4e2d2', fog: [0.026, 1.5, 0.94, 0.0],
+    line: [1, 0.95, 1.5, 0.35], grade: [0.55, 1.14, 0.02, 0.45], shadowTint: '#1d2c34', lightTint: '#f6f1de', hatch: 1, cloud: 0, lamps: 1, shadow: 1,
   },
   bedroom: {
     sun: [0.62, 0.42, 0.62], lit: [1.45, 1.27, 0.98], shade: [0.34, 0.41, 0.47], bounce: [0.03, 0.035, 0.04],
@@ -110,9 +123,9 @@ export function weathered(l: Look, w: Weather): Look {
     case 'rain':
       return { ...l, lit: mix3(l.lit, [0.74, 0.79, 0.85]), shade: mix3(l.shade, [0.9, 0.95, 1.0]), horizon: '#a8b2b3', zenith: '#5f7078', glow: '#b9c2bf', fog: [l.fog[0] * 1.3, 1.4, 0.98, l.fog[3]], grade: [0.55, 1.2, 0.0, 0.55], cloud: 1, shadow: l.shadow * 0.3, wet: 1 };
     case 'snow':
-      return { ...l, lit: mix3(l.lit, [0.98, 1.0, 1.06]), shade: mix3(l.shade, [1.16, 1.17, 1.18]), horizon: '#dde2e0', zenith: '#aab8bd', glow: '#eef0ea', fog: [l.fog[0] * 1.35, 1.4, 0.98, l.fog[3]], cloud: 0.4, shadow: l.shadow * 0.5, cover: [0.93, 0.95, 0.96, 1] };
+      return { ...l, lit: mix3(l.lit, [0.98, 1.0, 1.06]), shade: mix3(l.shade, [1.16, 1.17, 1.18]), horizon: '#dde2e0', zenith: '#aab8bd', glow: '#eef0ea', fog: [l.fog[0] * 1.35, 1.4, 0.98, l.fog[3]], cloud: 0.4, shadow: l.shadow * 0.5, cover: [0.93, 0.95, 0.96, 1], wet: 0 };
     case 'sand':
-      return { ...l, lit: mix3(l.lit, [1.02, 0.92, 0.7]), shade: mix3(l.shade, [1.05, 0.92, 0.72]), horizon: '#c9a868', zenith: '#a5864f', glow: '#e0bf7c', fog: [l.fog[0] * 1.6, 1.3, 0.97, l.fog[3]], lightTint: '#f0dcae', shadowTint: '#33291e', cloud: 0.3, shadow: l.shadow * 0.6, cover: [0.75, 0.6, 0.36, 0.8] };
+      return { ...l, lit: mix3(l.lit, [1.02, 0.92, 0.7]), shade: mix3(l.shade, [1.05, 0.92, 0.72]), horizon: '#c9a868', zenith: '#a5864f', glow: '#e0bf7c', fog: [l.fog[0] * 1.6, 1.3, 0.97, l.fog[3]], lightTint: '#f0dcae', shadowTint: '#33291e', cloud: 0.3, shadow: l.shadow * 0.6, cover: [0.75, 0.6, 0.36, 0.8], wet: 0 };
     default:
       return l;
   }

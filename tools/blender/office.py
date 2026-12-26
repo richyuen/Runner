@@ -1,4 +1,4 @@
-"""Office kit: an open-plan floor with no visible end."""
+"""Office kit: what an open-plan floor is furnished with. The floor itself is in side.py."""
 import os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from kit import *
@@ -11,40 +11,6 @@ def reg(mb, name, smooth=38):
     ob = mb.obj(name, smooth)
     KIT.append((ob, mb.tris))
     return ob
-
-
-def floor():
-    L = 12.0
-    h = L / 2
-    B = MB()
-    B.quad((-11, -h, 0), (11, -h, 0), (11, h, 0), (-11, h, 0), 'steel')
-    for i in range(6):
-        for j in range(11):
-            if (i + j) % 2:
-                x, y = -11 + j * 2, -h + i * 2
-                B.bbox((x + .01, y + .01, 0), (x + 1.99, y + 1.99, .004), 'slate')
-    for x in (-3.05, 3.05):
-        B.bbox((x - .05, -h, 0), (x + .05, h, .008), 'pale')
-    # ceiling grid
-    B.bbox((-11, -h, 3.0), (11, h, 3.2), 'fog')
-    for i in range(11):
-        x = -10 + i * 2
-        B.bbox((x - .02, -h, 2.985), (x + .02, h, 3.0), 'steel')
-    for i in range(7):
-        y = -h + i * 2
-        B.bbox((-11, y - .02, 2.985), (11, y + .02, 3.0), 'steel')
-    for x in (-8, -4, 0, 4, 8):
-        for y in (-4, 0, 4):
-            B.bbox((x - .28, y - .95, 2.955), (x + .28, y + .95, 2.992), 'lamp')
-            for d in (-.30, .30):
-                B.bbox((x + d - .02, y - .97, 2.94), (x + d + .02, y + .97, 3.0), 'char')
-    for x, y in ((-2, -2), (2, 2), (6, -2), (-6, 2)):
-        for k in range(4):
-            B.bbox((x - .35, y - .33 + k * .18, 2.965), (x + .35, y - .26 + k * .18, 2.99), 'ink')
-    return reg(B, 'off_floor', None)
-
-
-floor()
 
 
 def pod(name, seed):
@@ -105,65 +71,6 @@ def chair():
 chair()
 
 
-def windows():
-    """Left-hand glazing with half-drawn blinds; the morning gets in between the slats."""
-    L = 12.0
-    h = L / 2
-    B = MB()
-    B.bbox((-11.2, -h, 0), (-11, h, .75), 'pale')
-    B.bbox((-11.2, -h, 2.75), (-11, h, 3.2), 'pale')
-    for i in range(5):
-        y = -h + i * 3
-        B.bbox((-11.2, y - .10, .75), (-10.96, y + .10, 2.75), 'fog')
-    rng = random.Random(4)
-    for i in range(4):
-        y0, y1 = -h + i * 3 + .14, -h + (i + 1) * 3 - .14
-        n = rng.randint(4, 13)
-        for k in range(n):
-            B.bbox((-10.98, y0, 2.70 - k * .145), (-10.90, y1, 2.715 - k * .145), 'cream')
-    return reg(B, 'off_window', None)
-
-
-windows()
-
-
-def shade():
-    """Never seen: it stands in the windows, blinds and all, and cuts the low sun into clean panes on the carpet."""
-    B = MB()
-    B.bbox((-11.4, -6, -.5), (-11.2, 6, .80), 'ink')
-    B.bbox((-11.4, -6, 1.66), (-11.2, 6, 1.76), 'ink')
-    B.bbox((-11.4, -6, 2.60), (-11.2, 6, 9), 'ink')
-    for y0, y1 in ((-6.0, -5.35), (-3.62, -3.38), (-1.70, -1.05), (.62, .86), (2.55, 3.20), (4.84, 5.08)):
-        B.bbox((-11.4, y0, .80), (-11.2, y1, 2.60), 'ink')
-    return reg(B, 'off_shade', None)
-
-
-shade()
-
-
-def backwall():
-    L = 12.0
-    h = L / 2
-    B = MB()
-    B.bbox((11, -h, 0), (11.2, h, 3.2), 'pale')
-    B.bbox((10.94, -4.6, .9), (11.0, -1.4, 2.3), 'paper')
-    B.bbox((10.92, -4.7, .84), (10.98, -1.3, .92), 'steel')
-    B.tube([(10.93, -4.3, 1.2), (10.93, -3.6, 1.5), (10.93, -3.1, 1.3), (10.93, -2.2, 2.0), (10.93, -1.8, 1.95)], .02, 4, 'red')
-    B.merge(text('KPI', .42, .006, 'ink', Matrix.Translation((10.93, -3.9, 2.0)) @ FACE_STREET))
-    for i in range(4):
-        B.rbox((10.7, 1.2 + i * .78, .68), (.55, .74, 1.34), 'busblue', .02)
-        for z in (.35, .78, 1.2):
-            B.bbox((10.40, 1.0 + i * .78, z), (10.43, 1.4 + i * .78, z + .03), 'cream')
-    B.cyl((10.98, 0, 2.45), (10.92, 0, 2.45), .30, .30, 18, 'ink')
-    B.cyl((10.92, 0, 2.45), (10.905, 0, 2.45), .265, .265, 18, 'paper')
-    B.box((10.90, .05, 2.52), (.01, .02, .20), 'ink', r=(35, 0, 0))
-    B.box((10.90, -.02, 2.56), (.01, .016, .26), 'ink')
-    return reg(B, 'off_wall', None)
-
-
-backwall()
-
-
 def column():
     B = MB()
     B.rbox((0, 0, 1.5), (.75, .75, 3.0), 'pale', .06)
@@ -177,63 +84,6 @@ column()
 
 
 # -- obstacles --------------------------------------------------------------------
-def copier():
-    B = MB()
-    B.rbox((0, 0, .55), (1.1, .75, 1.06), 'pale', .05)
-    B.rbox((-.04, 0, 1.14), (1.0, .72, .14), 'slate', .03)
-    B.box((-.04, .06, 1.28), (.96, .62, .05), 'char', r=(24, 0, 0))
-    B.rbox((.42, -.30, 1.24), (.26, .20, .10), 'ink', .02)
-    B.box((.42, -.32, 1.298), (.18, .11, .008), 'screen')
-    for z in (.30, .55, .80):
-        B.bbox((-.45, -.385, z), (.45, -.375, z + .02), 'char')
-        B.bbox((-.12, -.40, z - .09), (.12, -.375, z - .06), 'steel')
-    B.rbox((-.66, 0, .72), (.30, .52, .05), 'fog', .01)
-    for i in range(5):
-        B.box((-.66, 0, .75 + i * .012), (.24, .34, .008), 'paper', r=(0, 0, i * 7 - 12))
-    return reg(B, 'copier')
-
-
-copier()
-
-
-def cooler():
-    B = MB()
-    B.rbox((0, 0, .52), (.44, .42, 1.02), 'pale', .04)
-    B.bbox((-.17, -.225, .60), (.17, -.205, .86), 'char')
-    for x, c in ((-.08, 'busblue'), (.08, 'red')):
-        B.bbox((x - .025, -.25, .74), (x + .025, -.21, .80), c)
-    B.loft([oval((0, 0, z), r, r, 14, 2) for z, r in ((1.03, .07), (1.10, .155), (1.18, .165), (1.26, .155), (1.34, .165), (1.46, .155), (1.52, .09))], 'glasslit')
-    B.rbox((.52, .05, .38), (.42, .42, .74), 'leaf', .05)
-    B.ellipsoid((.52, .05, .92), (.36, .34, .34), 'leaf', 8, 5)
-    for i in range(7):
-        a = TAU * i / 7
-        B.add([(.52, .05, .8), (.52 + math.cos(a) * .22, .05 + math.sin(a) * .22, 1.25), (.52 + math.cos(a) * .44, .05 + math.sin(a) * .44, 1.32), (.52 + math.cos(a + .3) * .28, .05 + math.sin(a + .3) * .28, 1.1)], [(0, 1, 2, 3), (3, 2, 1, 0)], 'leaf')
-    return reg(B, 'cooler')
-
-
-cooler()
-
-
-def banner():
-    """The slogan. Everyone knows the slogan. Slide."""
-    B = MB()
-    W = 3.05
-    for x in (-2.9, 0, 2.9):
-        B.bbox((x - .008, -.008, 1.9), (x + .008, .008, 3.0), 'ink')
-    n = 12
-    rings = []
-    for i in range(n + 1):
-        t = i / n
-        x = -W + 2 * W * t
-        sag = .05 * math.sin(math.pi * ((t * 2) % 1.0))
-        y0, y1 = .03 * math.sin(i * 1.7), .02 * math.sin(i * 1.1)
-        rings.append([V(x, y0 - .01, 1.24 - sag), V(x, y0 + .01, 1.24 - sag), V(x, y1 + .01, 1.95 - sag), V(x, y1 - .01, 1.95 - sag)])
-    B.loft(rings, 'red')
-    B.merge(text('今天不努力工作 明天努力找工作', .43, .004, 'cream', Matrix.Translation((0, -.05, 1.58)) @ FACE_BACK, bold=0))
-    return reg(B, 'banner', 50)
-
-
-banner()
 
 
 def files():
@@ -254,41 +104,6 @@ def files():
 files()
 
 
-def desk():
-    """A stray hot-desk with a laptop on it. Jump."""
-    B = MB()
-    B.rbox((0, 0, .72), (1.9, .75, .05), 'cream', .015)
-    for x in (-.86, .86):
-        B.bbox((x - .03, -.32, 0), (x + .03, -.26, .70), 'char')
-        B.bbox((x - .03, .26, 0), (x + .03, .32, .70), 'char')
-        B.bbox((x - .02, -.3, .08), (x + .02, .3, .12), 'char')
-    B.bbox((-.86, .28, .28), (.86, .31, .66), 'steel')
-    B.box((-.3, 0, .757), (.36, .25, .018), 'fog')
-    B.box((-.3, .16, .88), (.36, .015, .25), 'ink', r=(-14, 0, 0))
-    B.box((-.3, .150, .88), (.33, .004, .22), 'screen', r=(-14, 0, 0))
-    B.cyl((.32, -.05, .745), (.32, -.05, .86), .036, .044, 8, 'red')
-    B.box((.62, .05, .765), (.24, .32, .035), 'paper', r=(0, 0, 14))
-    return reg(B, 'desk')
-
-
-desk()
-
-
-def partition():
-    B = MB()
-    B.rbox((0, 0, .85), (1.9, .09, 1.62), 'denim', .03)
-    B.bbox((-.96, -.05, 1.64), (.96, .05, 1.70), 'fog')
-    for x in (-.78, .78):
-        B.bbox((x - .04, -.32, 0), (x + .04, .32, .06), 'fog')
-    rng = random.Random(3)
-    for _ in range(9):
-        B.box((rng.uniform(-.75, .75), -.052, rng.uniform(.7, 1.5)), (.17, .012, .20), rng.choice(['paper', 'cream', 'paper', 'tactile']), r=(0, rng.uniform(-12, 12), 0))
-    return reg(B, 'partition', None)
-
-
-partition()
-
-
 def printer_paper():
     B = MB()
     B.add([(-.105, -.148, 0), (.105, -.148, .012), (.105, .148, 0), (-.105, .148, .02)], [(0, 1, 2, 3), (3, 2, 1, 0)], 'paper')
@@ -307,18 +122,8 @@ if out:
     def only(names):
         for o, _ in KIT:
             o.hide_render = o.name not in names
-    only(['off_floor', 'pod_a', 'pod_b', 'off_window', 'off_wall', 'column'])
-    D['pod_a'].location = (-5.6, 1, 0)
-    D['pod_b'].location = (5.6, 1, 0)
-    D['pod_b'].rotation_euler = (0, 0, math.pi)
-    D['column'].location = (3.6, 5, 0)
-    preview(os.path.join(out, 'of_room.png'), (0, -7.5, 1.9), (0, 3, 1.35), lens=17, res=(1100, 560))
-    for o, _ in KIT:
-        o.location = (0, 0, 0)
-    names = ['chair', 'copier', 'cooler', 'banner', 'files', 'desk', 'partition']
+    names = ['pod_a', 'pod_b', 'column', 'chair', 'files']
     only(names)
-    x = 0
-    for n in names:
-        D[n].location = (x, 0, 0)
-        x += 2.6 if n not in ('cooler', 'banner') else 3.3
-    preview(os.path.join(out, 'of_obstacles.png'), (x / 2 - 1.4, -15, 3.4), (x / 2 - 1.4, 0, .9), lens=30, res=(1500, 420))
+    for i, n in enumerate(names):
+        D[n].location = (i * 3.6, 0, 0)
+    preview(os.path.join(out, 'of_kit.png'), (7.2, -15, 5.4), (7.2, 0, .9), lens=30, res=(1500, 560))

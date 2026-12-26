@@ -6,6 +6,26 @@ export const SLIDE_TIME = 0.56;
 /** How long a leap lasts at a given cruise speed: quicker feet as the days speed up. */
 export const airTimeAt = (cruise: number) => clamp(0.62 - (cruise - 16) * 0.0052, 0.46, 0.62);
 
+/** How high she goes, and for how long, where the only way past anything is over or under it. */
+export const LEAP = 1.95;
+export const leapTimeAt = (cruise: number) => clamp(0.71 - (cruise - 12) * 0.018, 0.57, 0.72);
+/** As far as she can step up or down without breaking her stride. */
+const STEP = 0.45;
+/** How far short of the top of something her feet may be for her still to get a hand on it and swing herself up. */
+export const LEDGE = 0.75;
+/** How much of the edge of something she can catch with her heels and still come down on top of it. */
+const CATCH = 0.26;
+/** She may be this late for a leap from the end of a roof. */
+const COYOTE = 0.1;
+
+/** What there is to run along the top of, and what hangs over it. Heights are metres above the ground. */
+export interface Terrain {
+  /** The highest thing she could be standing on at `s` that is no higher than `y`. */
+  floor(s: number, y: number): number;
+  /** The lowest thing at `s` that hangs over someone whose feet are at `y`. */
+  roof(s: number, y: number): number;
+}
+
 /** Movement rules only: lanes, jumps, slides and speed. Knows nothing about obstacles or drawing. */
 export class Player {
   s = 0;
@@ -34,6 +54,15 @@ export class Player {
   tripT = 0;
   spacing = 2.3;
   bounced = false;
+  /** Set where there are no lanes, only forwards. */
+  terrain: Terrain | null = null;
+  /** The height she is swinging herself up to. */
+  private haul = 0;
+  private hauled = 0;
+  /** Seconds left in which she can still leap from what she has just run off the end of. */
+  private edge = 0;
+  /** In the air because the ground stopped, not because she jumped. */
+  fell = false;
   private want: 'up' | 'down' | null = null;
   private wantT = 0;
 
@@ -42,7 +71,11 @@ export class Player {
   onSlide: () => void = () => {};
   onLane: (dir: number) => void = () => {};
 
-  reset(spacing: number, cruise: number) {
+  reset(spacing: number, cruise: number, terrain: Terrain | null = null) {
+    this.terrain = terrain;
+    this.jumpH = terrain ? LEAP : 1.52;
+    this.haul = this.edge = 0;
+    this.fell = false;
     this.s = this.prevS = 0;
     this.lane = this.fromLane = 1;
     this.x = this.vx = this.y = this.vy = 0;
@@ -64,7 +97,18 @@ export class Player {
     return this.tripT > 0;
   }
 
+  /** There is something under her feet to jump from, or there was a moment ago. */
+  get footed() {
+    return this.grounded || this.edge > 0;
+  }
+
+  /** On her way up onto something. */
+  get hauling() {
+    return this.haul > 0;
+  }
+
   move(dir: number) {
+    if (this.terrain) return;
     const to = clamp(this.lane + dir, 0, 2);
     if (to === this.lane) return;
     this.fromLane = this.lane;
@@ -82,7 +126,7 @@ export class Player {
   }
 
   up() {
-    if (this.grounded) this.jump(1);
+    if (this.footed && !this.under()) this.jump(1);
     else {
       this.want = 'up';
       this.wantT = BUFFER;
@@ -99,8 +143,26 @@ export class Player {
     }
   }
 
+  /** Too low to stand up in here. */
+  private under() {
+    return this.terrain !== null && this.terrain.roof(this.s, this.y) < this.y + 1.62;
+  }
+
+  /** Get a hand on the edge of something, and swing herself up onto it. */
+  mount(top: number) {
+    if (this.haul) return;
+    this.haul = top + 0.06;
+    this.hauled = Math.max(5, (this.haul - this.y) / 0.1);
+    this.airTime = leapTimeAt(this.cruise);
+    this.grounded = this.fell = false;
+    this.bounced = true;
+    this.sliding = this.airT = this.edge = 0;
+  }
+
   jump(k: number, bounce = false) {
-    this.airTime = airTimeAt(this.cruise) * (bounce ? 1.12 : 1);
+    this.airTime = this.terrain ? leapTimeAt(this.cruise) : airTimeAt(this.cruise) * (bounce ? 1.12 : 1);
+    this.haul = this.edge = 0;
+    this.fell = false;
     this.vy = ((4 * this.jumpH) / this.airTime) * k;
     this.grounded = false;
     this.sliding = 0;
@@ -144,20 +206,47 @@ export class Player {
     this.x = Math.abs(tx - nx) < 0.002 || Math.sign(tx - nx) !== Math.sign(d) ? tx : nx;
     this.vx = damp(this.vx, v, 40, dt);
 
-    if (!this.grounded) {
+    const was = this.y;
+    if (this.grounded && this.terrain) {
+      const f = this.terrain.floor(this.s, was + STEP);
+      if (f > was - STEP) this.y = clamp(f, was - 10 * dt, was + 18 * dt);
+      else {
+        // nothing more to run on
+        this.grounded = false;
+        this.fell = true;
+        this.bounced = false;
+        this.vy = this.airT = 0;
+        this.airTime = leapTimeAt(this.cruise);
+        this.edge = COYOTE;
+      }
+    }
+    if (this.haul) {
+      this.y += this.hauled * dt;
+      this.airT = clamp(this.airT + dt / this.airTime);
+      if (this.y < this.haul) return;
+      this.y = this.haul;
+      this.haul = this.vy = 0;
+    } else if (!this.grounded) {
       const g = (8 * this.jumpH) / (this.airTime * this.airTime);
       this.y += this.vy * dt - 0.5 * g * dt * dt;
       this.vy -= g * dt;
+      this.edge -= dt;
       this.airT = clamp(this.airT + dt / this.airTime);
-      if (this.y <= 0) {
-        this.y = 0;
+      const f = this.terrain ? this.terrain.floor(this.s, was + CATCH) : 0;
+      if (this.y <= f && this.vy <= 0) {
+        this.y = f;
         const hard = -this.vy;
         this.vy = 0;
         this.grounded = true;
+        this.fell = false;
         this.onLand(hard);
         if (this.want === 'down') this.slide();
-        else if (this.want === 'up') this.jump(1);
+        else if (this.want === 'up' && !this.under()) this.jump(1);
       }
-    } else if (this.sliding > 0) this.sliding = Math.max(0, this.sliding - dt);
+    } else if (this.sliding > 0) {
+      this.sliding = Math.max(0, this.sliding - dt);
+      if (!this.sliding && this.under()) this.sliding = 0.03;
+      if (this.terrain && this.want === 'up' && !this.under()) this.jump(1);
+    }
   }
 }

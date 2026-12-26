@@ -2,13 +2,13 @@
 
 It is 8:59:30 and work starts at nine. An endless commute in ink and orange, for the browser.
 
-![Twelve moments from the game: the title, brushing her teeth, jumping down the stairwell, the street, a bike, a bus, the station, the train, the office, rain, snow, and arriving late](docs/shots.jpg)
+![Twelve moments from the game: the title, brushing her teeth, jumping down the stairwell, running over parked cars in the street, a bike, a bus, the station, the train, across the desks in the office, rain, snow, and arriving late](docs/shots.jpg)
 
 The look and the pace come from the first minute of [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, a cut every other beat, and drums at 184 beats a minute. No footage, drawings or music from it are used: everything here was made for the game.
 
 ## Play
 
-**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. The first visit loads about 3 MB.
+**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. The first visit loads about 4 MB.
 
 To run it on your own computer you need [Node](https://nodejs.org) 20.19 or newer. The models are already built, so you do not need Blender.
 
@@ -21,9 +21,9 @@ Then open http://localhost:5180.
 
 | | Keys | Touch | Gamepad |
 |---|---|---|---|
-| Change lane | ← → or A D | swipe sideways | stick or d-pad |
-| Jump | ↑, W or space | swipe up | A, or up |
+| Jump | ↑, W or space | tap, or swipe up | A, or up |
 | Slide | ↓, S or shift | swipe down | B, or down |
+| Change lane, where there are any | ← → or A D | swipe sideways | stick or d-pad |
 | Pause | P or Esc | button, bottom right | |
 | Sound, calm mode | M, C | buttons on the title and pause screens | |
 
@@ -36,9 +36,10 @@ Calm mode takes out the camera shake, the flashes and the surprise cuts. It star
 - **Coffee** gives you a few seconds of going straight through everything.
 - **Close shaves**, late jumps and bouncing off taxis score extra and build your multiplier, up to x9. Getting hit resets it.
 - **Each day** is six legs: street, bike, bus, station, train, office. Finishing a leg buys time. Every day is faster, gives you less time back, and has its own weather.
+- **The view changes** from leg to leg. On the bike, the bus and the train you are behind her, with three lanes to choose from. The street, the station and the office are seen from the side, as they are in the film, and there the only way is forwards: over things, under them, or along the top. Cars, benches, news-stands, desks and cabinets all bear her weight.
 - **The first day** is for finding your feet. It runs slower, leaves more room between things, takes less off the clock for a mistake, and says what to do and when. Until a move has worked, the world waits for you to make it. From the second day on there are no hints, and the rest of the help fades bit by bit.
 
-There is always a way through. The level builder walks a safe route first and then fills in everything around it.
+There is always a way through. Where there are lanes, the level builder walks a safe route first and then fills in everything around it. From the side, it strings together moves that it has worked out from her speed and the height of her jump.
 
 ## Put it online
 
@@ -50,13 +51,13 @@ To host a copy somewhere else:
 npm run build
 ```
 
-That writes about 11 MB of static files to `dist/`. They work from any folder on any web host.
+That writes about 14 MB of static files to `dist/`. They work from any folder on any web host.
 
 ## How it is made
 
 | Where | What |
 |---|---|
-| `src/game` | rules, level builder, camera, zones, cut-scenes |
+| `src/game` | rules, the two level builders, camera, zones, cut-scenes |
 | `src/render` | the ink look: flat paint, then fine outlines and hatching drawn larger than the screen and shrunk, then speed lines, then paper and grade |
 | `src/world` | placing scenery, weather, the colour script |
 | `src/actors`, `src/fx` | the runner, her scarf and bike; dust, sparks and paper |
@@ -87,7 +88,7 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 |---|---|
 | `node tools/playtest/controls.mjs` | whether every key, swipe, button and menu works |
 | `node tools/playtest/speed.mjs "go&seed=5" 45` | real-time frame rate, and where any hitches are |
-| `node tools/playtest/camera.mjs` | whether the camera ever goes inside something |
+| `node tools/playtest/camera.mjs` | whether the camera ever goes inside something and, from the side, how long you get to see what is coming on a page of any shape |
 | `node tools/playtest/days.mjs 8 10` | how far players of every standard would get, from perfect to fast asleep |
 | `node tools/playtest/hints.mjs` | whether the first day's hints can be trusted: it does what they say and nothing else |
 | `node tools/playtest/film.mjs out.jpg "zone=train&day=3&auto" 2 0.5 12` | a contact sheet of any moment |

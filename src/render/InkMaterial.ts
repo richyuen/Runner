@@ -155,6 +155,7 @@ uniform vec3 uBounce;
 uniform vec3 uHorizon;
 uniform vec3 uSunGlow;
 uniform vec4 uFog;
+uniform float uBack;
 uniform float uHatchAmt;
 uniform float uGlow;
 uniform float uShadowAmt;
@@ -283,11 +284,17 @@ void main() {
   float ndl = dot(N, uSunDir);
   float edge = (wash.g - 0.5) * 0.10 + (fine - 0.5) * 0.05;
   // shadows are filled in along the strokes, and no two strokes stop at quite the same place
-  float over = bristle(suv.x) * min(0.32, length(vec2(dFdx(suv.y), dFdy(suv.y))) * uPen * (flatUp ? 13.0 : BRISTLE));
+  float over = bristle(suv.x) * min(0.32, length(vec2(dFdx(suv.y), dFdy(suv.y))) * uPen * (flatUp ? 13.0 : BRISTLE) * (uBack > 0.0 ? 0.35 : 1.0));
   float sun = sunlight(vWPos, N, flatUp ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0), over);
   // a raindrop is one stroke of the pen: nothing falls across it, and nothing is drawn on it
   bool fleck = vId > 1000.0;
   if (fleck) sun = 1.0;
+  // seen from the side, she never quite goes into the shade, and what she has to deal with comes out of it to meet her
+  #if defined(SMEAR) || defined(FACE)
+    else if (uBack > 0.0) sun = max(sun, 0.8);
+  #else
+    else if (uBack > 0.0 && vFlag > 0.8) sun = max(sun, 0.8);
+  #endif
   float lit = crisp(ndl + edge, 0.07, 0.09) * sun;
 
   vec3 base = vCol.rgb * mix(1.0, 0.82 + 0.36 * wash.r, 0.75) * (1.0 - vInst.z);
@@ -340,7 +347,10 @@ void main() {
     float far = max(fwidth(house.x) / 3.4, fwidth(house.y) / 3.0);
     float window = mix(step(pane.x, 0.27) * step(pane.y, 0.25), 0.27, smoothstep(0.12, 0.35, far));
     mirror = mix(uShade * mix(0.62, 0.16, window), uHorizon * 1.08, sky);
-    sheen = uWet * mix(0.26 * graze, 0.45 + 0.5 * graze, pool);
+    // from the side there is a whole wall in the road, and it would look like one: only the pools have anything in them, and that is mostly the light
+    float plain = uBack > 0.0 ? 1.0 : 0.0;
+    mirror = mix(mirror, mix(uLit * 0.60, uShade * 0.5, window * 0.55 * smoothstep(0.42, 0.72, graze)), plain);
+    sheen = uWet * mix(mix(0.26, 0.05, plain) * graze, mix(0.45, 0.3, plain) + 0.5 * graze, pool);
     rim = contour(deep, 0.53, 1.3) * step(0.4, wash.g) * uWet;
     base *= 1.0 - 0.38 * uWet;
     // a ring for every drop that lands
@@ -352,6 +362,7 @@ void main() {
     float reachd = length(vWPos.xz - (g + 0.3 + 0.4 * q.xy) * 0.55);
     float age = fract(clock);
     float ring = contour(reachd, 0.015 + 0.15 * age, 1.1) * (1.0 - age) * step(q.z, 0.55) * (1.0 - smoothstep(0.008, 0.02, fwidth(reachd)));
+    ring *= step(0.9, uWet);
     mirror = mix(mirror, uHorizon * 1.2, ring);
     sheen = max(sheen, ring * 0.8);
   }
@@ -410,7 +421,7 @@ void main() {
   col *= 1.0 - 0.72 * rim;
 
   // Everything dissolves into paper with distance
-  float f = 1.0 - exp(-pow(vDepth * uFog.x, uFog.y));
+  float f = 1.0 - exp(-pow(max(vDepth - uBack, 0.0) * uFog.x, uFog.y));
   f *= uFog.z * exp(-max(vWPos.y, 0.0) * uFog.w * 0.35);
   if (signal) f *= 0.3;
   vec3 air = mix(uHorizon, uSunGlow, pow(max(dot(V, uSunDir), 0.0), 5.0) * 0.8);

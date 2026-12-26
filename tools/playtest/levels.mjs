@@ -1,16 +1,18 @@
 // Plays thousands of generated levels without a browser and fails if the safe route ever isn't: at an even pace,
 // after a coffee and after running into something, both of which put her somewhere else than the generator expected.
-//   node tools/playtest/levels.mjs [seeds per zone and day]
+// The stretches seen from the side are laid out to suit the page, so those are played on a narrow, a middling and a wide one.
+//   node tools/playtest/levels.mjs [seeds per zone and day] [zone] [-v]
 import { createServer } from 'vite';
 
 // the renderer paints its brush textures as it loads; give it a canvas that ignores everything
 const nothing = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'length' ? 0 : k === 'then' ? undefined : nothing), apply: () => nothing, set: () => true });
 globalThis.document = { createElement: () => nothing };
 
-const seeds = +(process.argv[2] ?? 40);
+const [seeds = 40, only] = process.argv.slice(2).filter((a) => a !== '-v').map((a) => (Number.isNaN(+a) ? a : +a));
+const loud = process.argv.includes('-v');
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
-const [{ buildLevel, drift }, { Player }, { Bot }, { contact }, { ZONES, ORDER }, days, { Rng }] = await Promise.all(
-  ['Level', 'Player', 'Bot', 'collide', 'zones', 'days', '../core/math'].map((m) => vite.ssrLoadModule(m.startsWith('..') ? '/src/core/math.ts' : `/src/game/${m}.ts`)),
+const [{ drift }, { Player }, { Bot }, { contact }, { ZONES, ORDER, speedOf, layOut }, { terrain, topOf }, { Rng }] = await Promise.all(
+  ['Level', 'Player', 'Bot', 'collide', 'zones', 'side', '../core/math'].map((m) => vite.ssrLoadModule(m.startsWith('..') ? '/src/core/math.ts' : `/src/game/${m}.ts`)),
 );
 const stage = { place: (_n, s, x, o = {}) => ({ s, x, y: o.y ?? 0, inst: o.inst ?? [0, 0, 0, 0], hidden: false }) };
 let runs = 0;
@@ -19,7 +21,9 @@ const rows = [];
 const why = new Map();
 const DAYS = [1, 2, 3, 5, 8, 12];
 const UPSETS = ['', 'coffee', 'crash'];
+const PAGES = { upright: 402 / 654, desktop: 16 / 9, sideways: 844 / 340 };
 for (const id of ORDER) {
+  if (only && only !== id) continue;
   const z = ZONES[id];
   let obs = 0;
   let secs = 0;
@@ -29,10 +33,11 @@ for (const id of ORDER) {
     for (let n = 0; n < seeds * UPSETS.length; n++) {
       const seed = 1 + Math.floor(n / UPSETS.length);
       const upset = UPSETS[n % UPSETS.length];
-      const cruise = days.cruise(day) * z.pace;
-      const level = buildLevel({ ...z, script: z.script?.(day) }, stage, new Rng(seed * 7919 + day), cruise, day, z.ground);
+      const [page, aspect] = Object.entries(PAGES)[seed % 3];
+      const cruise = speedOf(z, day, aspect);
+      const level = layOut(z, stage, new Rng(seed * 7919 + day), cruise, day);
       const p = new Player();
-      p.reset(z.spacing, cruise);
+      p.reset(z.spacing, cruise, z.side ? terrain(level) : null);
       p.speed = cruise * 0.9;
       const bot = new Bot();
       const dt = 1 / 60;
@@ -64,8 +69,12 @@ for (const id of ORDER) {
           if (Math.abs(o.s - p.s) > 12 || o.hit) continue;
           const c = contact(p, o);
           if (c === 'top') p.jump(0.92, true);
-          else if (c === 'hit' && safe > 0) o.hit = true;
-          else if (c === 'hit') {
+          else if (c === 'ledge') p.mount(topOf(o, p.s));
+          else if (c === 'hit' && safe > 0) {
+            // she climbs over what she cannot knock out of the way
+            if (o.kind.top && rush <= 0) p.mount(topOf(o, p.s));
+            else o.hit = true;
+          } else if (c === 'hit') {
             o.touch += dt;
             if (o.kind.way === 'block' ? o.lane === p.lane || o.touch > 0.06 : o.touch > 0.05) hit = o;
           } else if (c !== 'none') o.touch = 0;
@@ -77,13 +86,14 @@ for (const id of ORDER) {
       ticks += level.pickups.length;
       steps += level.path.length;
       secs += t;
-      if (hit) {
+      if (hit || p.s < level.length) {
         bad++;
-        const k = `${id} day ${day}${upset && ` after a ${upset}`}: ${hit.name} (${hit.kind.way}) lane ${hit.lane}`;
+        const k = `${id} day ${day}${z.side ? `, ${page}` : ''}${upset && ` after a ${upset}`}: ${hit ? `${hit.name} (${hit.kind.way})${z.side ? '' : ` lane ${hit.lane}`}` : 'never got there'}`;
         why.set(k, (why.get(k) ?? 0) + 1);
-        if (process.argv.includes('-v')) {
-          console.log(`${k}, seed ${seed}: hit at s=${p.s.toFixed(1)}, she is in lane ${p.lane} going ${p.speed.toFixed(1)} m/s; it spans ${(hit.s - hit.kind.l).toFixed(1)}..${(hit.s + hit.kind.l).toFixed(1)}, made at ${hit.s0.toFixed(1)}`);
-          for (const q of level.path.filter((q) => Math.abs(q.s - p.s) < 45)) console.log(`    step s=${q.s.toFixed(1)} lane ${q.lane} open ${q.open.toFixed(1)} ${q.way ?? ''}`);
+        if (loud && hit) {
+          console.log(`${k}, seed ${seed}: hit at s=${p.s.toFixed(1)} y=${p.y.toFixed(2)}, she is in lane ${p.lane} going ${p.speed.toFixed(1)} m/s; it spans ${(hit.s - hit.kind.l).toFixed(1)}..${(hit.s + hit.kind.l).toFixed(1)}, made at ${hit.s0.toFixed(1)}`);
+          for (const q of level.path.filter((q) => Math.abs(q.s - p.s) < 45)) console.log(`    step s=${q.s.toFixed(1)} lane ${q.lane} open ${q.open.toFixed(1)} ${q.way ?? ''} ${q.lead?.toFixed(2) ?? ''}`);
+          if (z.side) for (const q of level.obstacles.filter((q) => Math.abs(q.s - p.s) < 45)) console.log(`    ${q.name} ${(q.s - q.kind.l).toFixed(1)}..${(q.s + q.kind.l).toFixed(1)} y=${q.y}`);
         }
       }
     }

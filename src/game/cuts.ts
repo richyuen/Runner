@@ -6,6 +6,7 @@ import { CAST_LAYER, FX, SUN_SPAN } from '../render/Pipeline';
 import { U } from '../render/uniforms';
 import { TITLE, titleScenery } from '../world/scenery';
 import type { Game, Script } from './Game';
+import { layout } from './side';
 import type { ZoneId } from './zones';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -23,27 +24,18 @@ interface Lead {
   close?: boolean;
 }
 
-/** Quick angles over the clear run-in of each zone, before the camera drops in behind her. */
+/** Quick angles over the clear run-in of a zone, before the camera drops in behind her. */
 const LEADS: Partial<Record<ZoneId, Lead[]>> = {
-  street: [
-    { until: 0.34, pos: [0.7, 0.45, -3.6], to: [0.5, 0.5, -2.4], look: [0, 1.15, 0], fov: 62, roll: 0.12 },
-    { until: 0.66, pos: [3.4, 0.9, -0.8], to: [3.0, 0.9, 0.4], look: [0, 0.95, -0.5], fov: 58 },
-  ],
   bike: [
     { until: 0.3, pos: [-0.95, 0.42, -1.3], look: [0, 0.42, -0.3], fov: 52, roll: -0.1 },
     { until: 0.66, pos: [0.9, 0.7, -2.7], to: [0.7, 0.9, -2.1], look: [0, 1.05, 0], fov: 60, roll: 0.1 },
   ],
   bus: [{ until: 0.4, pos: [0.27, 0.03, -1.0], to: [0.17, 0.05, -0.66], look: [0.02, 0.1, 0], fov: 44, roll: -0.14, close: true }],
-  station: [{ until: 0.34, pos: [2.9, 0.7, -1.2], to: [2.7, 0.8, 0.2], look: [0, 1.0, -0.6], fov: 60, roll: 0.06 }],
   train: [{ until: 0.4, pos: [-0.3, 0.02, -1.0], to: [-0.2, 0.04, -0.66], look: [-0.02, 0.1, 0], fov: 44, roll: 0.16, close: true }],
-  office: [
-    { until: 0.3, pos: [0.5, 0.5, -3.0], to: [0.4, 0.7, -2.2], look: [0, 1.1, 0], fov: 64, roll: -0.1 },
-    { until: 0.58, pos: [-3.0, 1.1, -0.6], to: [-2.8, 1.1, 0.4], look: [0, 1.0, -0.4], fov: 58 },
-  ],
 };
 
 /** Which side of her those leave free, for the zone's name. */
-export const BESIDE: Record<ZoneId, 'left' | 'right'> = { street: 'right', bike: 'right', bus: 'left', station: 'right', train: 'right', office: 'left' };
+export const BESIDE: Record<ZoneId, 'left' | 'right'> = { street: 'right', bike: 'right', bus: 'left', station: 'right', train: 'right', office: 'right' };
 
 /** The smash cuts between zones, each a little film of under two seconds. Any key skips. */
 export class Cuts {
@@ -858,11 +850,16 @@ export class Cuts {
     h.play('fall', 14, true);
     h.rate = 0.9;
     const z0 = -p.s;
-    const x0 = p.x;
+    const side = !!g.zone.side;
+    const x0 = side ? h.root.position.x : p.x;
     let v = p.speed;
     let shown = false;
     const start = g.rig.cam.position.clone();
     const wall = g.scatter();
+    // time is up, so what was left of it goes; and what hangs over her makes room for the words
+    const ticks = g.level.pickups.filter((q) => !q.taken && Math.abs(q.s - p.s) < 40).map(({ prop }) => ({ prop, scale: prop.scale }));
+    const signs = side ? g.level.obstacles.flatMap((o) => (o.kind.way === 'slide' && Math.abs(o.s - p.s) < 16 ? o.props.filter((q) => q.y > 3) : [])).map((prop) => ({ prop, y: prop.y })) : [];
+    const { wide } = layout(g.rig.aspect);
     // on the bus and the train, keep to the middle of the aisle and under the handrails
     const low = g.zone.limitX < 3;
     const cx = !low ? x0 + 0.9 : x0 < -0.3 ? -0.4 : 0.4;
@@ -875,18 +872,26 @@ export class Cuts {
       p.s = Math.min(p.s + v * g.gdt, wall);
       if (p.s >= wall) v = 0;
       g.tumble(g.gdt);
-      p.y = Math.max(0, p.y - g.gdt * 4);
+      for (const { prop, scale } of ticks) {
+        prop.scale = scale * (1 - smooth(0, 0.22, t));
+        prop.hidden = t > 0.22;
+      }
+      for (const { prop, y } of signs) prop.y = y + 3.4 * easeInOut(clamp((t - 0.1) / 0.8));
+      p.y = Math.max(p.terrain?.floor(p.s, p.y + 0.3) ?? 0, p.y - g.gdt * 4);
       h.root.position.set(x0, g.zone.ground(p.s) + p.y, -p.s);
       h.body.rotation.x *= Math.exp(-6 * dt);
       h.body.rotation.z = riding ? Math.min(1.2, h.body.rotation.z + dt * 2) : h.body.rotation.z * Math.exp(-6 * dt);
       h.smear.value.multiplyScalar(Math.exp(-5 * dt));
       h.update(g.gdt, V(0, 0, v));
       if (t < 0.7 && Math.random() < 0.5) g.bits.dust(x0, y0, -p.s, 1, 1, v);
-      g.stage.update(p.s, 14, g.zone.ahead);
+      if (side) g.pan(p.s);
+      else g.stage.update(p.s, 14, g.zone.ahead);
       U.uBend.value.w = -p.s;
       const k = easeInOut(clamp(t / 1.5));
       const hy = g.zone.ground(p.s);
-      this.cam(dt, lerp(start.x, cx, k), lerp(start.y, hy + cy, k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35 - 0.41 * this.raised, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
+      // from the side it stays there, and goes in to where the words and the card leave room for her
+      if (side) g.rig.side(dt, { s: p.s, y: p.y, speed: v, rush: 0, ground: g.zone.ground, close: k, near: this.raised ? { off: 5, eye: 0.7, at: 0.5, foot: 0.44 } : { off: 130 / wide, eye: 0.7, at: 0.465 + 0.05 * Math.min(0, g.rig.aspect - 1.78), foot: 0.17 } });
+      else this.cam(dt, lerp(start.x, cx, k), lerp(start.y, hy + cy, k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35 - 0.41 * this.raised, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
       g.drift.set(0, 0, -v * 0.5);
       g.juice.late = smooth(0, 1.2, t) * 0.82;
       if (t > 0.45 && !shown) {

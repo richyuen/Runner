@@ -7,6 +7,8 @@ const N = 900;
 /** How many of them are in the air. */
 const THICK: Partial<Record<Weather, number>> = { rain: N, snow: 800, sand: 420 };
 const BOX = new THREE.Vector3(18, 11, 34);
+/** The same for a camera that looks across the way she runs. */
+const WALL = new THREE.Vector3(30, 20, 40);
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
@@ -20,6 +22,7 @@ export class Sky {
   private p: THREE.Vector3[] = [];
   private k: number[] = [];
   kind: Weather = 'clear';
+  private box = BOX;
 
   constructor() {
     const g = new THREE.OctahedronGeometry(1, 0) as THREE.BufferGeometry;
@@ -34,13 +37,16 @@ export class Sky {
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     for (let i = 0; i < N; i++) {
-      this.p.push(new THREE.Vector3(Math.random() * BOX.x, Math.random() * BOX.y, Math.random() * BOX.z));
+      // spread over more than either box, which makes no odds: they wrap around
+      this.p.push(new THREE.Vector3(Math.random() * 900, Math.random() * 220, Math.random() * 1360));
       this.k.push(Math.random());
     }
   }
 
-  set(kind: Weather, visible: boolean) {
+  /** `side`: whether the camera looks at her from the side. */
+  set(kind: Weather, visible: boolean, side = false) {
     this.kind = kind;
+    this.box = side ? WALL : BOX;
     this.mesh.count = THICK[kind] ?? 0;
     this.mesh.visible = visible && this.mesh.count > 0;
   }
@@ -54,16 +60,18 @@ export class Sky {
     _d.set((sand ? 9 : 1.2) + wind.x, fall, wind.z).normalize();
     _q.setFromUnitVectors(_up, _d);
     const speed = Math.hypot(wind.z, fall);
+    const { box } = this;
+    const across = box === WALL;
     for (let i = 0; i < this.mesh.count; i++) {
       const p = this.p[i]!;
       const k = this.k[i]!;
       p.x += (sand ? 9 : rain ? 1.2 : Math.sin(p.y * 1.3 + k * 40) * 1.4) * dt;
       p.y += fall * (0.8 + k * 0.4) * dt;
       // the box travels with the camera, so forward motion is the world coming the other way
-      const wx = (((p.x - cam.x) % BOX.x) + BOX.x) % BOX.x;
-      const wy = (((p.y - cam.y) % BOX.y) + BOX.y) % BOX.y;
-      const wz = (((p.z - cam.z) % BOX.z) + BOX.z) % BOX.z;
-      _p.set(cam.x + wx - BOX.x / 2, cam.y + wy - BOX.y * 0.42, cam.z + wz - BOX.z + 1.5);
+      const wx = (((p.x - cam.x) % box.x) + box.x) % box.x;
+      const wy = (((p.y - cam.y) % box.y) + box.y) % box.y;
+      const wz = (((p.z - cam.z) % box.z) + box.z) % box.z;
+      _p.set(cam.x + wx - (across ? box.x + 3 : box.x / 2), cam.y + wy - box.y * 0.42, cam.z + wz - (across ? box.z / 2 : box.z - 1.5));
       // never thinner than a pen can draw, nor thicker than one when it passes right by the eye
       const away = _p.distanceTo(cam);
       const pen = Math.min(Math.max(0.005, away * 0.0011), away * 0.0019);

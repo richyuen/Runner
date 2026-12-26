@@ -398,6 +398,47 @@ FACE_RIGHT = rot(90, 0, 90)        # -> a wall facing +X
 FACE_BACK = rot(90, 0, 0)          # -> facing the runner (-Y)
 
 
+def poster(B, m, w, h, rng, word=None):
+    """Something to ignore on the way past: flat shapes in a few colours. m puts x right, y up and z out of the wall."""
+    def q(x0, y0, x1, y1, z, c):
+        B.add([m @ V(x0, y0, z), m @ V(x1, y0, z), m @ V(x1, y1, z), m @ V(x0, y1, z)], [(0, 1, 2, 3)], c)
+
+    def shape(pts, z, c):
+        B.add([m @ V(x, y, z) for x, y in pts], [tuple(range(len(pts)))], c)
+    disc = lambda x, y, r, n=18: [(x + math.cos(TAU * i / n) * r, y + math.sin(TAU * i / n) * r) for i in range(n)]
+    B.box((0, 0, .012), (w + .12, h + .12, .03), 'char', m=m)
+    back, one, two, pen = rng.choice([('cream', 'busblue', 'red', 'ink'), ('busblue', 'cream', 'ochre', 'paper'), ('paper', 'red', 'slate', 'ink'), ('ochre', 'ink', 'cream', 'ink'), ('slate', 'cream', 'red', 'paper'), ('red', 'cream', 'ink', 'paper')])
+    q(-w / 2, -h / 2, w / 2, h / 2, .030, back)
+    kind = rng.randrange(4) if word is None else 4
+    if kind == 0:                                           # flats for sale: a sun behind towers
+        shape(disc(w * .16, h * .16, h * .22), .033, two)
+        x = -w * .44
+        while x < w * .40:
+            b, t = rng.uniform(.10, .18) * w, rng.uniform(-.08, .30) * h
+            q(x, -h * .30, x + b, t, .036, one)
+            for k in range(3):
+                q(x + b * .25, t - h * (.07 + .09 * k), x + b * .75, t - h * (.04 + .09 * k), .038, back)
+            x += b * 1.12
+    elif kind == 1:                                         # a face that is doing better than you
+        shape(disc(0, h * .14, h * .17), .033, 'skin2')
+        shape([(-h * .36, -h * .30), (h * .36, -h * .30), (h * .25, -h * .06), (h * .08, -h * .01), (-h * .08, -h * .01), (-h * .25, -h * .06)], .036, one)
+        shape([(-h * .18, h * .14), (h * .18, h * .14), (h * .17, h * .28), (0, h * .36), (-h * .17, h * .28)], .038, 'ink')
+    elif kind == 2:                                         # an arrow going up
+        shape([(-w * .42, -h * .28), (-w * .30, -h * .28), (w * .22, h * .14), (w * .15, h * .23)], .033, one)
+        shape([(w * .04, h * .33), (w * .28, -h * .01), (w * .40, h * .40)], .036, two)
+    elif kind == 3:                                         # a bowl of noodles, steaming
+        shape([(-h * .34, h * .02), (-h * .20, -h * .27), (h * .20, -h * .27), (h * .34, h * .02)], .033, one)
+        for x in (-.15, 0, .15):
+            q(x * h - .02, h * .09, x * h + .02, h * (.36 - abs(x)), .036, two)
+    else:
+        # as large as there is room for, and fat. Swelling the outline ties a busy character in knots: four of them side by side do not
+        size = min(h * .62, w * .84 / len(word))
+        for a, b in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            B.merge(text(word, size, .003, pen, m @ Matrix.Translation((a * size * .017, h * .08 + b * size * .013, .034)), bold=0))
+    for i in range(2):                                      # small print
+        q(-w * .42, -h * (.38 + .06 * i), w * (.42 - .3 * i * rng.random()), -h * (.355 + .06 * i), .036, pen)
+
+
 def smoothstep(a, b, x):
     t = min(max((x - a) / (b - a), 0), 1)
     return t * t * (3 - 2 * t)

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { clamp, damp, easeInOut, lerp, Spring } from '../core/math';
+import { U } from '../render/uniforms';
 import type { Juice } from './Juice';
+import { layout } from './side';
 
 /** A camera set-up relative to the runner: metres right, up and behind, and where it looks. */
 export interface Angle {
@@ -37,6 +39,27 @@ export interface ChaseState {
   room: (s: number, y: number) => Room;
 }
 
+export interface SideState {
+  s: number;
+  /** How far off the ground she is. */
+  y: number;
+  speed: number;
+  rush: number;
+  ground: (s: number) => number;
+  /** 1 is right up to her, 0 is far enough back to see what is coming. */
+  close: number;
+  /** Where right up to her is, if not where it is to begin with. */
+  near?: Near;
+}
+
+/** Metres off and up from the ground, and how far along and up the page she is. */
+interface Near {
+  off: number;
+  eye: number;
+  at: number;
+  foot: number;
+}
+
 export interface Room {
   /** Clear to here right now. */
   lo: number;
@@ -51,6 +74,8 @@ export interface Room {
 const KEYS = ['x', 'y', 'z', 'lx', 'ly', 'lz', 'fov', 'roll', 'follow'] as const;
 const _t = new THREE.Vector3();
 const NEAR = 0.08;
+/** How far off the camera stands when it looks from the side: far enough for things to keep their shape as they go by. */
+const BACK = 24;
 /** How far to stay away from a row of straps, in metres. */
 const ASIDE = 0.36;
 /** Past the feet of the last towers on the title, which are further off than their tops: the camera looks down on them. */
@@ -71,6 +96,8 @@ export class Rig {
   private dip = new Spring(0, 5.5, 0.38);
   private fov = new Spring(0, 3.2, 0.7);
   private time = 0;
+  private pace = 0;
+  private hurry = 0;
   /** Screen shape: below 1 on phones held upright. */
   aspect = 16 / 9;
   /** Taller than wide, which is also where the overlay changes its layout. */
@@ -108,6 +135,51 @@ export class Rig {
   }
   punch(deg: number) {
     this.fov.kick(deg * 12);
+  }
+
+  /**
+   * Square on, from the right: she runs across the page from left to right, and stays where she is on it. The lens is
+   * shifted rather than tilted, so upright things stay upright.
+   */
+  side(dt: number, c: SideState) {
+    this.time += dt;
+    const { aspect } = this;
+    const page = layout(aspect);
+    const fresh = Number.isNaN(this.x);
+    const near = c.near ?? { off: 6.4, eye: 1, at: aspect > 1 ? 0.4 : 0.5, foot: aspect > 1 ? 0.2 : 0.45 };
+    const off = lerp(BACK, near.off, c.close);
+    this.hurry = fresh ? c.rush : damp(this.hurry, c.rush, 7, dt);
+    const wide = page.wide * (1 + 0.1 * this.hurry);
+    const across = (wide * off) / BACK;
+    const high = across / aspect;
+    // over a drop it looks where she is going, and it goes up with her when she is on top of something, though not all the way
+    const here = c.ground(c.s);
+    const wy = lerp((here + c.ground(c.s + 6)) / 2 + Math.min(c.y, 4) * 0.22, here + c.y, c.close);
+    this.y = fresh ? wy : damp(this.y, wy, 5, dt);
+    this.pace = fresh ? c.speed : damp(this.pace, c.speed, 3, dt);
+    this.x = 0;
+    if (fresh) {
+      this.roll.set(0);
+      this.dip.set(0);
+      this.fov.set(0);
+    }
+    // stopped short, she drops back a little on the page before it catches up with her
+    const back = clamp((this.pace - c.speed) * 0.1, -1, 0.35 * page.at * wide);
+    const calm = this.juice.calm ? 0.25 : 1;
+    const j = this.juice.trauma * this.juice.trauma * off * 0.03;
+    const n = (k: number, f: number) => Math.sin(this.time * f + k * 5.1) * 0.6 + Math.sin(this.time * f * 2.17 + k * 9.7) * 0.4;
+    const dip = this.dip.update(0, dt);
+    const punch = 1 + this.fov.update(0, dt) * 0.006;
+    const eye = lerp(2.2, near.eye, c.close);
+    const at = lerp(page.at, near.at, c.close);
+    const foot = lerp(page.foot, near.foot, c.close);
+    this.cam.near = 1;
+    this.cam.position.set(off, this.y + eye + dip * 0.05 + n(2, 47) * j + n(5, 1.7) * 0.05 * calm, -(c.s + (0.5 - at) * across + back * (1 - c.close)) + n(1, 41) * j + n(4, 1.3) * 0.08 * calm);
+    this.cam.up.set(0, 1, 0);
+    this.cam.lookAt(_t.copy(this.cam.position).setX(-100));
+    this.cam.rotateZ(n(3, 37) * j * 0.05);
+    this.setFov((Math.atan((high * punch) / 2 / off) * 360) / Math.PI, foot - 0.5 + eye / high);
+    U.uBack.value = off;
   }
 
   chase(dt: number, c: ChaseState) {
@@ -178,8 +250,11 @@ export class Rig {
     this.setFov(fov + tall * 22);
   }
 
-  private setFov(f: number) {
+  /** `rise`: how far up the page everything is moved, as a part of its height. */
+  private setFov(f: number, rise = 0) {
+    U.uBack.value = 0;
     this.cam.fov = f;
-    this.cam.updateProjectionMatrix();
+    if (rise) this.cam.setViewOffset(this.aspect, 1, 0, rise, this.aspect, 1);
+    else this.cam.clearViewOffset();
   }
 }

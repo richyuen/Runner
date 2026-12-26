@@ -7,7 +7,7 @@ import { CAST_LAYER } from '../render/Pipeline';
 import { Scarf } from './Scarf';
 import { clamp, damp } from '../core/math';
 
-export type ClipName = 'run' | 'jump' | 'vault' | 'slide' | 'trip' | 'fall' | 'idle' | 'hang' | 'reach' | 'bike' | 'drop' | 'crouch';
+export type ClipName = 'run' | 'jump' | 'vault' | 'slide' | 'trip' | 'fall' | 'idle' | 'hang' | 'reach' | 'lunge' | 'bike' | 'drop' | 'crouch';
 
 export type FaceName = 'plain' | 'brush';
 

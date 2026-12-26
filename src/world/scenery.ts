@@ -1,14 +1,14 @@
 import type { Rng } from '../core/math';
 import type { Placed, Stage } from './Stage';
 
-const FACADES = ['facade_a', 'facade_b', 'facade_c', 'facade_d'] as const;
+export const FACADES = ['facade_a', 'facade_b', 'facade_c', 'facade_d'] as const;
 export const STANDING = ['p1', 'p2', 'p3', 'p5', 'p6', 'p8'] as const;
 const HOLDING = ['p4', 'p7'] as const;
-const SITTING = ['sit1', 'sit2', 'sit3'] as const;
+export const SITTING = ['sit1', 'sit2', 'sit3'] as const;
 const HALF = Math.PI / 2;
 
 /** Instance data for a person: a wardrobe seed, how much they sway, how far they recede. */
-const who = (rng: Rng, sway = 1, dark = 0): [number, number, number, number] => [rng.next() * 0.99, sway, rng.range(0, 0.15) + dark, 0];
+export const who = (rng: Rng, sway = 1, dark = 0): [number, number, number, number] => [rng.next() * 0.99, sway, rng.range(0, 0.15) + dark, 0];
 
 /** The estate: walk-ups either side, bare trees, cables, and everyone's bicycle. */
 export function streetScenery(st: Stage, rng: Rng, len: number, o: { ground?: boolean; back?: number; ahead?: number } = {}) {
@@ -118,52 +118,6 @@ export interface Stair {
   drop: number;
 }
 
-/** Ticket hall, one flight down, then the platform. */
-export function stationScenery(st: Stage, rng: Rng, len: number, stair: Stair) {
-  const hall = (c: number, y: number, lower: boolean) => {
-    st.place('platform', c, 0, { y }, 'solid');
-    st.place('louvre', c, 0, { y }, 'unseen');
-    st.place('pillar', c - 6, 4.15, { y });
-    st.place('pillar', c, 4.15, { y });
-    const n = lower ? rng.int(5, 8) : rng.int(2, 4);
-    for (let i = 0; i < n; i++) st.place(rng.pick(STANDING), c + rng.range(-6, 6), rng.range(4.7, 6.1), { y, ry: HALF + rng.range(-0.8, 0.8), inst: who(rng, 0) }, 'crowd');
-    if (rng.chance(0.6)) st.place(rng.pick(SITTING), c + rng.range(-0.8, 0.8), 6.1, { y, ry: HALF, inst: who(rng, 0) }, 'crowd');
-    if (lower) for (let i = rng.int(1, 3); i > 0; i--) st.place(rng.pick(STANDING), c + rng.range(-6, 6), rng.range(-4.15, -3.6), { y, ry: HALF + rng.range(-0.4, 0.4), inst: who(rng, 0) }, 'crowd');
-  };
-  for (let c = -54; c + 6 <= stair.at + 0.01; c += 12) hall(c, 0, false);
-  st.place('bulkhead', stair.at, 0);
-  st.place('stairs', stair.at, 0);
-  st.place('louvre', stair.at + stair.run / 2, 0, {}, 'unseen');
-  let k = 0;
-  for (let c = stair.at + stair.run + 6; c < len + 110; c += 12, k++) {
-    hall(c, -stair.drop, true);
-    st.place(k % 2 ? 'sign_exit' : 'sign_line', c + 3, 0, { y: -stair.drop + 2.42 });
-  }
-  st.place('sign_line', 12, 0, { y: 2.42 });
-}
-
-/** Open plan, forever. */
-export function officeScenery(st: Stage, rng: Rng, len: number) {
-  for (let c = -60; c < len + 100; c += 12) {
-    st.place('off_floor', c, 0, {}, 'solid');
-    st.place('off_window', c, 0);
-    st.place('off_shade', c, 0, {}, 'unseen');
-    st.place('off_wall', c, 0);
-    st.place('column', c + 4, -3.75);
-    st.place('column', c - 2, 3.75);
-    for (const side of [1, -1])
-      for (const y of [-4, 0, 4]) {
-        for (const x of [5.15, 8.85]) {
-          if (side > 0 && x > 6 && rng.chance(0.25)) continue;
-          const flip = side > 0;
-          st.place(rng.chance(0.5) ? 'pod_a' : 'pod_b', c + y, side * x, { ry: flip ? Math.PI : 0 });
-          for (const d of [-1.12, 1.12]) if (rng.chance(x < 6 ? 0.8 : 0.5)) st.place(rng.pick(SITTING), c + y + d, side * x + rng.range(-0.9, 0.9), { y: 0.04, ry: d > 0 ? 0 : Math.PI, inst: who(rng, 0) }, 'crowd');
-        }
-        if (rng.chance(0.16)) st.place(rng.pick(STANDING), c + y + 1.9, side * rng.range(3.4, 4.6), { ry: rng.range(0, 6.28), inst: who(rng, 0) }, 'crowd');
-      }
-  }
-}
-
 /** How far ahead the street in front of the title lies, and the block that stands behind it. */
 export const TITLE = { street: 50, first: 67, step: 26, letters: 3 };
 
@@ -202,9 +156,4 @@ export function titleScenery(st: Stage, rng: Rng): Placed[] {
       cars.push(st.place(kind, TITLE.street - side * 1.9, -110 + i * 33 + rng.range(-7, 7), { ry: -side * HALF }, 'solid', true));
     }
   return cars;
-}
-
-/** The train on the other side of the yellow line, as one long dynamic row of cars. */
-export function passingTrain(st: Stage, cars: number, y: number): Placed[] {
-  return Array.from({ length: cars }, (_, i) => st.place('traincar', i * 19.4, -6.62, { y }, 'solid', true));
 }

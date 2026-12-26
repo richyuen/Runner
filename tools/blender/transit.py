@@ -168,53 +168,6 @@ bus_in()
 # ---------------------------------------------------------------------------
 # Station
 # ---------------------------------------------------------------------------
-def poster(B, m, w, h, rng, word=None):
-    """Something to ignore on the way past: flat shapes in a few colours. m puts x right, y up and z out of the wall."""
-    def q(x0, y0, x1, y1, z, c):
-        B.add([m @ V(x0, y0, z), m @ V(x1, y0, z), m @ V(x1, y1, z), m @ V(x0, y1, z)], [(0, 1, 2, 3)], c)
-
-    def shape(pts, z, c):
-        B.add([m @ V(x, y, z) for x, y in pts], [tuple(range(len(pts)))], c)
-    disc = lambda x, y, r, n=18: [(x + math.cos(TAU * i / n) * r, y + math.sin(TAU * i / n) * r) for i in range(n)]
-    B.box((0, 0, .012), (w + .12, h + .12, .03), 'char', m=m)
-    back, one, two, pen = rng.choice([('cream', 'busblue', 'red', 'ink'), ('busblue', 'cream', 'ochre', 'paper'), ('paper', 'red', 'slate', 'ink'), ('ochre', 'ink', 'cream', 'ink'), ('slate', 'cream', 'red', 'paper'), ('red', 'cream', 'ink', 'paper')])
-    q(-w / 2, -h / 2, w / 2, h / 2, .030, back)
-    kind = rng.randrange(4) if word is None else 4
-    if kind == 0:                                           # flats for sale: a sun behind towers
-        shape(disc(w * .16, h * .16, h * .22), .033, two)
-        x = -w * .44
-        while x < w * .40:
-            b, t = rng.uniform(.10, .18) * w, rng.uniform(-.08, .30) * h
-            q(x, -h * .30, x + b, t, .036, one)
-            for k in range(3):
-                q(x + b * .25, t - h * (.07 + .09 * k), x + b * .75, t - h * (.04 + .09 * k), .038, back)
-            x += b * 1.12
-    elif kind == 1:                                         # a face that is doing better than you
-        shape(disc(0, h * .14, h * .17), .033, 'skin2')
-        shape([(-h * .36, -h * .30), (h * .36, -h * .30), (h * .25, -h * .06), (h * .08, -h * .01), (-h * .08, -h * .01), (-h * .25, -h * .06)], .036, one)
-        shape([(-h * .18, h * .14), (h * .18, h * .14), (h * .17, h * .28), (0, h * .36), (-h * .17, h * .28)], .038, 'ink')
-    elif kind == 2:                                         # an arrow going up
-        shape([(-w * .42, -h * .28), (-w * .30, -h * .28), (w * .22, h * .14), (w * .15, h * .23)], .033, one)
-        shape([(w * .04, h * .33), (w * .28, -h * .01), (w * .40, h * .40)], .036, two)
-    elif kind == 3:                                         # a bowl of noodles, steaming
-        shape([(-h * .34, h * .02), (-h * .20, -h * .27), (h * .20, -h * .27), (h * .34, h * .02)], .033, one)
-        for x in (-.15, 0, .15):
-            q(x * h - .02, h * .09, x * h + .02, h * (.36 - abs(x)), .036, two)
-    else:
-        B.merge(text(word, h * .62, .003, pen, m @ Matrix.Translation((0, h * .08, .034)), bold=.012))
-    for i in range(2):                                      # small print
-        q(-w * .42, -h * (.38 + .06 * i), w * (.42 - .3 * i * rng.random()), -h * (.355 + .06 * i), .036, pen)
-
-
-def louvre():
-    """Lies on top of the station ceiling, where nobody sees it: the sun comes past it in slanting bands."""
-    B = MB()
-    h = 6.0
-    B.prism([(-13, -h - 3.2), (9, -h + 2.2), (9, -h + 8.6), (-13, -h + 3.2)], 4.05, 4.15, 'ink')
-    return reg(B, 'louvre', None)
-
-
-louvre()
 
 
 def platform():
@@ -277,33 +230,6 @@ def platform():
 
 
 platform()
-
-
-def hang_sign(name, label, arrow):
-    B = MB()
-    for x in (-1.0, 1.0):
-        B.bbox((x - .02, -.02, .55), (x + .02, .02, 1.25), 'char')
-    B.rbox((0, 0, .28), (3.0, .16, .58), 'ink', .03)
-    B.bbox((-1.38, -.085, .06), (-.80, -.080, .50), 'lamp')
-    B.merge(text(arrow, .40, .004, 'ink', Matrix.Translation((-1.09, -.09, .28)) @ FACE_BACK))
-    B.merge(text(label, .33, .004, 'lamp', Matrix.Translation((.34, -.085, .28)) @ FACE_BACK))
-    return reg(B, name, None)
-
-
-hang_sign('sign_exit', '出口 A', '↑')
-hang_sign('sign_line', '5 号线', '←')
-
-
-def pillar():
-    B = MB()
-    B.cyl((0, 0, 0), (0, 0, 3.7), .42, .42, 24, 'pale')
-    B.cyl((0, 0, 0), (0, 0, .22), .46, .46, 24, 'char')
-    B.cyl((0, 0, 1.45), (0, 0, 2.0), .43, .43, 24, 'busblue')
-    B.cyl((0, 0, 3.4), (0, 0, 3.7), .50, .56, 24, 'steel')
-    return reg(B, 'pillar')
-
-
-pillar()
 
 
 def traincar():
@@ -446,73 +372,6 @@ def belt():
 belt()
 
 
-def lowsign():
-    """Works hoarding hung from the ceiling, far too low. Slide."""
-    B = MB()
-    for x in (-.8, .8):
-        B.bbox((x - .015, -.015, 1.95), (x + .015, .015, 3.6), 'ink')
-    B.rbox((0, 0, 1.58), (2.0, .10, .76), 'tactile', .03)
-    for i in range(9):
-        B.box((-.92 + i * .23, -.055, 1.27), (.10, .012, .14), 'ink', r=(0, 24, 0))
-    B.merge(text('施工中', .42, .006, 'ink', Matrix.Translation((0, -.055, 1.64)) @ FACE_BACK))
-    return reg(B, 'lowsign', None)
-
-
-lowsign()
-
-
-def vending():
-    B = MB()
-    B.rbox((0, 0, .98), (1.15, .85, 1.96), 'busblue', .05)
-    B.bbox((-.48, -.44, .62), (.22, -.42, 1.78), 'screen')
-    for z in (.70, .98, 1.26, 1.54):
-        B.bbox((-.48, -.46, z - .03), (.22, -.42, z), 'char')
-        for i in range(5):
-            B.cyl((-.40 + i * .135, -.455, z), (-.40 + i * .135, -.455, z + .18), .040, .036, 6, ('red', 'leaf', 'slate', 'wood', 'steel')[(i + int(z * 10)) % 5])
-    B.bbox((.30, -.445, .9), (.50, -.42, 1.4), 'ink')
-    B.bbox((-.45, -.445, .22), (.2, -.42, .42), 'ink')
-    return reg(B, 'vending')
-
-
-vending()
-
-
-def ledge():
-    """Stooped-over luggage rack / folded trolley pile."""
-    B = MB()
-    B.rbox((0, 0, .55), (1.1, 1.5, .10), 'steel', .03)
-    for x in (-.48, .48):
-        for y in (-.62, .62):
-            B.cyl((x, y, .06), (x, y, .52), .02, .02, 5, 'fog')
-            B.cyl((x - .02, y, .06), (x + .02, y, .06), .06, .06, 8, 'ink')
-    rng = random.Random(3)
-    for x, y, z, w, d, h in ((-.2, -.3, .60, .6, .7, .45), (.28, .35, .60, .5, .6, .60), (-.25, .4, .60, .45, .5, .36), (-.05, -.15, 1.05, .55, .6, .34), (.1, .25, 1.18, .45, .5, .30)):
-        B.rbox((x, y, z + h / 2), (w, d, h), rng.choice(['wood', 'brick', 'char', 'slate', 'rust']), .04, r=(0, 0, rng.uniform(-8, 8)))
-    B.tube([(-.5, -.75, .55), (-.5, -.82, 1.05), (.5, -.82, 1.05), (.5, -.75, .55)], .02, 5, 'fog')
-    return reg(B, 'trolley')
-
-
-ledge()
-
-def bulkhead():
-    """Closes off the hall either side of a stairway."""
-    B = MB()
-    for x0, x1 in ((-9.7, -4.2), (4.2, 6.8)):
-        B.bbox((x0, 0, -1.2), (x1, .2, 3.9), 'pale')
-        for z in (1.05, 2.0, 2.95):
-            B.bbox((x0, -.02, z), (x1, .0, z + .02), 'steel')
-        B.bbox((x0, -.03, 0), (x1, 0, .16), 'char')
-    B.bbox((-4.4, -.12, 2.78), (4.4, .1, 3.7), 'ink')
-    B.merge(text('5 号线  往 上班 方向', .50, .012, 'lamp', Matrix.Translation((0, -.125, 3.24)) @ FACE_BACK, bold=0))
-    B.bbox((-4.2, -.13, 2.80), (4.2, -.12, 2.86), 'tactile')
-    B.bbox((5.0, -.05, .9), (6.4, -.0, 2.3), 'screen')
-    B.merge(text('快', .9, .01, 'ink', Matrix.Translation((5.7, -.055, 1.6)) @ FACE_BACK))
-    return reg(B, 'bulkhead', None)
-
-
-bulkhead()
-
-
 def carpet():
     """Somebody is moving house by metro. The roll spans the whole carriage at chin height: slide."""
     B = MB()
@@ -543,17 +402,15 @@ if out:
     preview(os.path.join(out, 'tr_car.png'), (0, -4.6, 1.5), (0, 3, 1.25), lens=17, res=(900, 560))
     only(['busin'])
     preview(os.path.join(out, 'tr_bus.png'), (0, -4.6, 1.5), (0, 3, 1.25), lens=17, res=(900, 560))
-    only(['platform', 'pillar', 'sign_exit', 'traincar'])
-    D['pillar'].location = (3.7, 2, 0)
-    D['sign_exit'].location = (0, 3, 2.3)
+    only(['platform', 'traincar'])
     D['traincar'].location = (-6.6, 2, 0)
     preview(os.path.join(out, 'tr_platform.png'), (0, -7.5, 1.9), (-.4, 3, 1.35), lens=17, res=(1000, 560))
     x = 0
-    names = ['gate', 'suitcases', 'wetfloor', 'belt', 'lowsign', 'vending', 'trolley', 'carpet']
+    names = ['gate', 'suitcases', 'wetfloor', 'belt', 'carpet']
     only(names)
     for n in names:
         D[n].location = (x, 0, 0)
         x += 2.9
     preview(os.path.join(out, 'tr_obstacles.png'), (x / 2 - 1.4, -15, 3.4), (x / 2 - 1.4, 0, 1.1), lens=28, res=(1500, 460))
-    only(['stairs', 'bulkhead'])
+    only(['stairs'])
     preview(os.path.join(out, 'tr_stairs.png'), (0, -6, 2.6), (0, 6, -2), lens=20, res=(800, 560))

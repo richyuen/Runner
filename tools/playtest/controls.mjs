@@ -21,20 +21,41 @@ async function session(name, opts, play) {
   };
   const seen = (sel) => get(`(() => { const e = document.querySelector('${sel}'); if (!e) return false; const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && +s.opacity > 0; })()`);
   /** On the first day the world waits for a move she has not made before. `make` makes the one the hint asks for. */
-  const lesson = async (make) => {
-    await until('the hint lights up when it is time', `document.querySelector('.hint').classList.contains('now') && !document.querySelector('.hint').hidden`, 5000);
-    await until('the world waits for her first move', `g.juice.scale < 0.1`, 2000);
+  const lesson = async (kind, make) => {
+    const first = `her first ${kind === 'side' ? 'sidestep' : kind}`;
+    await until(`the hint lights up when it is time for ${first}`, `document.querySelector('.hint').classList.contains('now') && !document.querySelector('.hint').hidden`, 5000);
+    await until(`the world waits for ${first}`, `g.juice.scale < 0.1`, 2000);
     await wait(700);
     check('and goes on waiting', (await get('g.juice.scale')) < 0.1, await get('g.juice.scale'));
-    await make(await get(`document.querySelector('.hint .act').textContent`));
+    const move = await get(`document.querySelector('.hint .act').textContent`);
+    check(`the hint names ${first}`, (kind === 'side' ? /^(Left|Right)$/ : /^Jump$/).test(move), move);
+    await make(move);
     await until('until she makes it', `g.juice.scale > 0.9`, 1200);
-    await until('which gets her past', `g.learned.side === 1 && g.hits === 0`, 2500);
+    await until('which gets her past', `g.learned.${kind} === 1 && g.hits === 0`, 2500);
   };
   // stand in an empty street, so nothing but the test moves her
   const empty = () => get(`(g.level.obstacles.length = g.level.pickups.length = g.level.path.length = 0, g.left = 30, true)`);
+  /** Tries one way of making a move after another. */
+  const each = async (does, ways, how) => {
+    const [ready, done] = does === 'jumps' ? [`g.player.grounded`, `!g.player.grounded`] : [`g.player.grounded && g.player.sliding <= 0`, `g.player.sliding > 0`];
+    for (const way of ways) {
+      await until('ready for the next move', ready, 1500);
+      await how(way);
+      await until(`${way} ${does}`, done, 300);
+    }
+    await until('and back to running', `g.player.grounded && g.player.sliding <= 0`, 1500);
+  };
+  /** Where she is seen from the side there is only forwards. */
+  const nothing = async (ways, how) => {
+    for (const way of ways) {
+      await how(way);
+      await wait(120);
+      check(`${way} does nothing from the side`, await get(`g.player.x === 0 && g.player.lane === 1 && g.player.grounded && g.player.sliding <= 0`));
+    }
+  };
   try {
     await open(page, `${base}?dev&seed=5`);
-    await play({ page, check, get, until, seen, empty, lesson });
+    await play({ page, check, get, until, seen, empty, lesson, each, nothing });
   } catch (e) {
     check('finished without crashing', false, e.message.split('\n')[0]);
   } finally {
@@ -44,7 +65,8 @@ async function session(name, opts, play) {
   }
 }
 
-const keyboard = session('keyboard', { width: 1280, height: 720 }, async ({ page, check, get, until, seen, empty, lesson }) => {
+const keyboard = session('keyboard', { width: 1280, height: 720 }, async ({ page, check, get, until, seen, empty, lesson, each, nothing }) => {
+  const key = (k) => page.keyboard.press(k);
   await until('title is showing', `g.state === 'title' && !document.querySelector('.title').hidden`);
   check('and says how to start', await seen('.title .press .keys'));
   // long enough for every sound to be ready before the first key, as it would be for a person
@@ -58,28 +80,27 @@ const keyboard = session('keyboard', { width: 1280, height: 720 }, async ({ page
   for (let i = 0; i < 12 && (await get('g.state')) === 'cut'; i++) { await page.keyboard.press('Space'); await wait(120); }
   await until('a key skips the cut-scenes', `g.state === 'run'`, 3000);
   await until('a hint shows before the first obstacle', `!document.querySelector('.hint').hidden`, 5000);
-  check('the hint names a move', /Jump|Slide|Left|Right/.test(await get(`document.querySelector('.hint .act').textContent`)), await get(`document.querySelector('.hint .act').textContent`));
   await until('music can be heard in the street', `window.__loud > 0.02`, 2500);
-  await lesson((move) => page.keyboard.press({ Left: 'ArrowLeft', Right: 'ArrowRight' }[move]));
+  // the street is seen from the side
+  await lesson('jump', () => key('ArrowUp'));
+  await empty();
+  await each('jumps', ['ArrowUp', 'w', 'Space', 'Enter'], key);
+  await each('slides', ['ArrowDown', 's'], key);
+  await nothing(['ArrowLeft', 'ArrowRight', 'a', 'd'], key);
+
+  // and the cycle lane from behind
+  await get(`(g.warp('bike', 1), true)`);
+  await lesson('side', (move) => key({ Left: 'ArrowLeft', Right: 'ArrowRight' }[move]));
   await empty();
   // back to the middle first, whichever way she had to go
   await page.keyboard.press((await get('g.player.lane')) ? 'ArrowLeft' : 'ArrowRight');
   await until('back in the middle', `g.player.lane === 1`, 500);
-  for (const [key, lane] of [['ArrowLeft', 0], ['ArrowRight', 1], ['d', 2], ['a', 1]]) {
-    await page.keyboard.press(key);
-    await until(`${key} changes lane`, `g.player.lane === ${lane} && Math.abs(g.player.x - ${lane - 1} * g.player.spacing) < 0.05`, 700);
+  for (const [k, lane] of [['ArrowLeft', 0], ['ArrowRight', 1], ['d', 2], ['a', 1]]) {
+    await key(k);
+    await until(`${k} changes lane`, `g.player.lane === ${lane} && Math.abs(g.player.x - ${lane - 1} * g.player.spacing) < 0.05`, 700);
   }
-  for (const key of ['ArrowUp', 'w', 'Space']) {
-    await until('on the ground', `g.player.grounded`, 1500);
-    await page.keyboard.press(key);
-    await until(`${key} jumps`, `!g.player.grounded`, 300);
-  }
-  await until('lands again', `g.player.grounded`, 1500);
-  for (const key of ['ArrowDown', 's']) {
-    await until('standing', `g.player.sliding <= 0`, 1500);
-    await page.keyboard.press(key);
-    await until(`${key} slides`, `g.player.sliding > 0`, 300);
-  }
+  await each('jumps', ['ArrowUp', 'Space'], key);
+  await each('slides', ['ArrowDown'], key);
 
   await page.keyboard.press('p');
   await until('P pauses', `g.paused && !document.querySelector('.pause').hidden`);
@@ -144,7 +165,7 @@ const keyboard = session('keyboard', { width: 1280, height: 720 }, async ({ page
   check('sound and calm are remembered', (await label('mute')) === 'Sound off' && (await label('calm')) === 'Calm on');
 });
 
-const phone = session('phone', { width: 402, height: 654, mobile: true }, async ({ page, check, get, until, seen, empty, lesson }) => {
+const phone = session('phone', { width: 402, height: 654, mobile: true }, async ({ page, check, get, until, seen, empty, lesson, each, nothing }) => {
   const cdp = await page.createCDPSession();
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
   const swipe = async (dx, dy, x = 200, y = 440) => {
@@ -165,7 +186,17 @@ const phone = session('phone', { width: 402, height: 654, mobile: true }, async 
   await wait(250);
   for (let i = 0; i < 12 && (await get('g.state')) === 'cut'; i++) { await tap(195, 400); await wait(120); }
   await until('taps skip the cut-scenes', `g.state === 'run'`, 3000);
-  await lesson((move) => swipe({ Left: -70, Right: 70 }[move], 6));
+  // the street is seen from the side
+  await lesson('jump', () => tap(195, 400));
+  await empty();
+  const ways = { 'a tap': () => tap(195, 400), 'a swipe up': () => swipe(5, -80), 'a tap at the very edge': () => tap(4, 300), 'a swipe down': () => swipe(-4, 80), 'a swipe left': () => swipe(-70, 6), 'a swipe right': () => swipe(70, -8) };
+  await each('jumps', ['a tap', 'a swipe up', 'a tap at the very edge'], (w) => ways[w]());
+  await each('slides', ['a swipe down'], (w) => ways[w]());
+  await nothing(['a swipe left', 'a swipe right'], (w) => ways[w]());
+
+  // and the cycle lane from behind
+  await get(`(g.warp('bike', 1), true)`);
+  await lesson('side', (move) => swipe({ Left: -70, Right: 70 }[move], 6));
   await empty();
   // back to the middle first, whichever way she had to go
   await swipe((await get('g.player.lane')) ? -70 : 70, 0);
@@ -193,12 +224,8 @@ const phone = session('phone', { width: 402, height: 654, mobile: true }, async 
   for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: 200, y: 480 - i * 20 }]);
   await touch('touchEnd', []);
   await until('turning a corner is two moves', `g.player.lane === 2 && !g.player.grounded`, 400);
-  await until('lands', `g.player.grounded`, 1500);
-  await swipe(5, -80);
-  await until('swipe up jumps', `!g.player.grounded`, 300);
-  await until('lands again', `g.player.grounded`, 1500);
-  await swipe(-4, 80);
-  await until('swipe down slides', `g.player.sliding > 0`, 300);
+  await each('jumps', ['a swipe up', 'a tap'], (w) => ways[w]());
+  await each('slides', ['a swipe down'], (w) => ways[w]());
   await empty();
   check('pause button is on screen', await seen('.hold'));
   const r = await press('.hold');

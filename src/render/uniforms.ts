@@ -44,6 +44,8 @@ export const U = {
   uSunGlow: u(hex('#fbeecb')),
   /** x: density, y: curve, z: maximum, w: height falloff */
   uFog: u(new THREE.Vector4(0.0075, 1.5, 0.96, 0.02)),
+  /** How far back the camera stands from where she is, in metres, when it looks at her from the side. Haze begins there, and pens are weighed from there. */
+  uBack: u(0),
   /** x: sideways curve, y: vertical curve, z: flat distance ahead, w: player z */
   uBend: u(new THREE.Vector4(0, 0, 8, 0)),
   uHatchAmt: u(1),

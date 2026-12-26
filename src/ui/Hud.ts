@@ -91,8 +91,8 @@ const TEMPLATE = /* html */ `
 <section class="title" hidden>
   <p class="premise inked">It is 8:59:30. Work starts at nine.</p>
   <p class="press slab"><span class="keys">Press space to run</span><span class="taps">Tap to run</span></p>
-  <p class="legend inked keys"><span class="caps"></span>Change lane <span class="caps"></span>Jump <span class="caps"></span>Slide</p>
-  <p class="legend inked taps">Swipe sideways to change lane, up to jump, down to slide</p>
+  <p class="legend inked keys"><span class="caps"></span>Jump <span class="caps"></span>Slide <span class="caps"></span>Change lane</p>
+  <p class="legend inked taps">Tap to jump, swipe down to slide, swipe sideways to change lane</p>
   <p class="best inked"></p>
 </section>
 
@@ -152,9 +152,9 @@ export class Hud {
     this.q('.stops').innerHTML = Array.from({ length: STOPS }, (_, i) => `<circle cx="${this.stopX(i)}" cy="8" r="3.4"/>`).join('');
     const cap = (way: keyof typeof TURN) => `<span class="cap" style="--turn:${TURN[way]}deg">${ARROW}</span>`;
     const caps = el.querySelectorAll('.legend .caps');
-    caps[0]!.innerHTML = cap('left') + cap('right');
-    caps[1]!.innerHTML = cap('up');
-    caps[2]!.innerHTML = cap('down');
+    caps[0]!.innerHTML = cap('up');
+    caps[1]!.innerHTML = cap('down');
+    caps[2]!.innerHTML = cap('left') + cap('right');
     // a thumb in a hurry: straight after a swipe the browser may never get round to a click
     let held = -1e9;
     this.q('.hold').addEventListener('pointerdown', (e) => {
@@ -262,6 +262,11 @@ export class Hud {
     this.el.querySelectorAll('.stops circle').forEach((c, i) => c.classList.toggle('past', this.stopX(i) <= x + 0.1));
   }
 
+  /** Seen from the side there is something to watch all the way across the middle of the page: the small print keeps out of it. */
+  side(on: boolean) {
+    this.el.classList.toggle('side', on);
+  }
+
   /** A word as tall as the screen, on one side of whoever is in the middle of it. Upright there are no sides, and it goes to the foot of the page. */
   slam(glyph: string, word: string, side: 'left' | 'right', t = 0.62) {
     const s = this.q('.slam');
@@ -295,10 +300,11 @@ export class Hud {
     };
     if (kind === 'time') {
       // time goes where time is kept
+      const top = innerHeight * 0.08;
       go([
         { transform: 'translate(-50%, 0) scale(.6)', opacity: 1, easing: 'cubic-bezier(.2,1.6,.4,1)' },
         { transform: `translate(-50%, ${innerHeight * -0.02}px) scale(1.15)`, opacity: 1, offset: 0.22, easing: 'cubic-bezier(.7,0,.9,.6)' },
-        { transform: `translate(-50%, ${innerHeight * -0.42}px) scale(.55)`, opacity: 0.9 },
+        { transform: `translate(-50%, ${top - p.offsetTop}px) scale(.55)`, opacity: 0.9 },
       ], 520);
       if (!still) this.q('.face').animate([{ transform: 'none' }, { transform: 'translateY(-.06em) scale(1.08)', offset: 0.3 }, { transform: 'none' }], { duration: 220, delay: 480 });
     } else if (kind === 'bad') {
@@ -310,7 +316,7 @@ export class Hud {
       ], 900);
       if (!still) this.q('.clock').animate([{ transform: 'translateX(-.8em)' }, { transform: 'translateX(.6em)' }, { transform: 'translateX(-.3em)' }, { transform: 'none' }], { duration: 260 });
     } else {
-      p.style.top = `calc(46% - ${(this.pops.querySelectorAll('.good').length - 1) * 1.25}em)`;
+      p.style.top = `calc(var(--pop) - ${(this.pops.querySelectorAll('.good').length - 1) * 1.25}em)`;
       go([
         { transform: `scale(1.9) rotate(${lean * 2}deg)`, opacity: 1, easing: 'cubic-bezier(.1,.8,.2,1)' },
         { transform: `scale(1) rotate(${lean}deg)`, opacity: 1, offset: 0.14, easing: 'linear' },

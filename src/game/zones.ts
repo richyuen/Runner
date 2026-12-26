@@ -2,10 +2,14 @@ import type { Section } from '../audio/Sound';
 import { clamp, easeOut, lerp, Rng, smooth } from '../core/math';
 import { U } from '../render/uniforms';
 import type { LookName } from '../world/looks';
-import { busOutside, busScenery, officeScenery, passingTrain, type Stair, stationScenery, streetScenery, trainOutside, trainScenery } from '../world/scenery';
+import { busOutside, busScenery, type Stair, streetScenery, trainOutside, trainScenery } from '../world/scenery';
+import { officeSide, stationSide, streetSide } from '../world/sideview';
 import type { Game } from './Game';
-import type { LevelSpec, Row } from './Level';
+import { cruise } from './days';
+import { buildLevel, type Level, type LevelSpec, type Row } from './Level';
 import { angle, type Angle } from './Rig';
+import { buildCourse, type SideSpec, sideSpeed } from './side';
+import type { Stage } from '../world/Stage';
 
 export type ZoneId = 'street' | 'bike' | 'bus' | 'station' | 'train' | 'office';
 
@@ -17,8 +21,8 @@ export interface Zone extends Omit<LevelSpec, 'script'> {
   place: string;
   look: LookName;
   music: Section;
-  /** Multiplier on the day's cruising speed. */
-  pace: number;
+  /** Multiplier on the day's cruising speed. From the side it is the page that sets it. */
+  pace?: number;
   /** Open to the sky: gets the day's weather. */
   outdoors: boolean;
   /** Walls, and whatever hangs lowest over the way: signs, or the door between two carriages. */
@@ -29,6 +33,10 @@ export interface Zone extends Omit<LevelSpec, 'script'> {
   /** Nothing hangs from above, so on the first days the camera can stand higher and see more of the road. */
   airy?: boolean;
   angles: Angle[];
+  /** Seen from the side, with no lanes: what the course is made of. */
+  side?: SideSpec;
+  /** Stretches of that to leave empty, such as stairs. */
+  clear?: readonly (readonly [number, number])[];
   script?: (day: number) => readonly Row[] | undefined;
   ground: (s: number) => number;
   /** How far ahead and behind to draw. */
@@ -53,42 +61,41 @@ const wander = (s: number, a: number, b: number) => {
 
 export const ZONES: Record<ZoneId, Zone> = {
   street: {
-    id: 'street', glyph: '跑', word: 'Run', place: 'on the street', look: 'street', music: 'street', pace: 1, outdoors: true,
-    kinds: ['fence', 'heap', 'cabbages', 'works', 'boxes', 'pipe', 'boom', 'washing', 'van', 'cart', 'trike', 'bus', 'taxi', 'sedan', 'courier', 'oncoming', 'slowbus'],
-    spacing: 2.3, seconds: 13.5, lead: 30, tail: 58, fill: 0.62, limitX: 3.4, limitY: 9, airy: true, ahead: 185, ground: flat,
-    angles: [angle(), LOW, angle(), LEAN_L, HIGH, LEAN_R],
-    script: (day) =>
-      day > 1
-        ? undefined
-        : [
-            // every move once by itself, with time to look at it, and then all of them again
-            [0.4, null, 'trike', null, 2],
-            [2.1, 'fence', 'fence', 'fence', 2],
-            [2.1, 'pipe', 'pipe', 'pipe', 2],
-            [1.9, null, null, 'van', 1],
-            [1.7, 'heap', 'fence', 'cabbages', 1],
-            [1.7, 'washing', 'washing', 'washing', 1],
-          ],
+    id: 'street', glyph: '跑', word: 'Run', place: 'on the street', look: 'streetside', music: 'street', outdoors: true,
+    kinds: [], spacing: 0, fill: 0, seconds: 14.5, lead: 24, tail: 38, limitX: 3.4, limitY: 9, ahead: 110, ground: flat, angles: [],
+    side: {
+      hop: ['s_fence', 's_works', 's_bins', 'heap', 'cabbages', 'boxes'],
+      duck: ['s_sign', 's_quilts', 's_scaffold'],
+      ride: [['s_taxi'], ['s_sedan'], ['s_van']],
+      convoy: ['s_taxi', 's_van', 's_bus'],
+      oncoming: ['s_courier', 's_courier', 's_oncoming'],
+      pieces: { hop: 3, duck: 3, hopduck: 1.6, duckhop: 1.6, double: 1, ride: 2.4, convoy: 2, oncoming: 1.8 },
+      // each move once by itself, with time to look at it, and then again
+      script: (day) => (day > 1 ? [] : ['hop', 'duck', 'hop', 'ride', 'duck', 'hop']),
+    },
     setup(g, rng, len) {
-      streetScenery(g.stage, rng, len);
-      // the one she was supposed to be on
-      const stop = len - 12;
-      g.stage.place('shelter', stop - 3, 5.2);
-      const bus = g.stage.place('bus', stop, 2.3, {}, 'solid', true);
+      streetSide(g.stage, rng, len);
+      // the one she was supposed to be on. It waits until she has nearly caught it, and at the end of it all she
+      // throws herself after it: that is when it is nearest
+      const TAIL = 5.9;
+      const FROM = 15;
+      const NEAR = 1.7;
+      const leap = len - 8.4;
+      const off = leap - 2 * (FROM - NEAR);
+      const stop = off + FROM + TAIL;
+      g.stage.place('shelter', stop + 4, -5.4, { y: 0.14, ry: Math.PI });
+      const bus = g.stage.place('bus', stop, -2.3, {}, 'solid', true);
       g.vehicles = [bus];
-      let v = 0;
-      let called = false;
+      let going = false;
       return (dt, s) => {
-        wander(s, 0.00035, 0.00022);
-        if (s > len - 62) {
-          if (!called) {
-            called = true;
-            g.audio.sfx('horn', 0.7, 0.62);
-          }
-          v = Math.min(34, v + dt * 17);
-          bus.s += v * dt;
-          if (Math.random() < dt * 24) g.bits.smoke(1.6, 0.35, -(bus.s - 5.9), 1, v * 0.6);
-        }
+        if (s < off) return;
+        if (!going) g.audio.sfx('horn', 0.7, 0.62);
+        going = true;
+        if (s > leap && !g.gesture) g.lunge();
+        // it gathers speed as she gets closer, whatever hers is
+        const x = s - off;
+        bus.s = stop + x ** 2 / (4 * (FROM - NEAR)) + 0.05 * Math.max(0, s - leap) ** 2;
+        if (Math.random() < dt * 24) g.bits.smoke(-1.9, 0.35, -(bus.s - TAIL), 1, (g.player.speed * x) / (3.4 * (FROM - NEAR)));
       };
     },
   },
@@ -98,6 +105,8 @@ export const ZONES: Record<ZoneId, Zone> = {
     kinds: ['fence', 'heap', 'cabbages', 'works', 'boom', 'pipe', 'washing', 'van', 'cart', 'trike', 'taxi', 'sedan', 'courier', 'oncoming', 'slowbus'],
     spacing: 2.3, seconds: 9.5, lead: 40, tail: 74, fill: 0.55, limitX: 3.4, limitY: 9, airy: true, ahead: 200, ground: flat,
     angles: [angle({ y: 1.75, z: 3.9, fov: 78 }), angle({ x: 0.95, y: 0.62, z: 3.2, ly: 1.2, lz: 10, fov: 88 }), HIGH, LEAN_R, angle({ y: 1.75, z: 3.9, fov: 78 }), LEAN_L],
+    // now there are lanes: one thing to go round, with time to look at it, and then another
+    script: (day) => (day > 1 ? undefined : [[0.3, null, 'trike', null, 2], [2.1, null, null, 'van', 1]]),
     setup(g, rng, len) {
       streetScenery(g.stage, rng, len);
       const bus = g.stage.place('bus', 90, 2.3, {}, 'solid', true);
@@ -136,21 +145,28 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   station: {
-    id: 'station', glyph: '赶', word: 'Hurry', place: 'in the station', look: 'station', music: 'station', pace: 0.98, outdoors: false,
-    kinds: ['belt', 'wetfloor', 'suitcases', 'lowsign', 'pillar', 'vending', 'trolley', 'queue', 'walker'],
-    spacing: 2.1, seconds: 10.5, lead: 14, tail: 26, fill: 0.62, limitX: 3.6, limitY: 2.34, ahead: 115,
-    clear: [[STAIR.at - 7, STAIR.at + STAIR.run + 5]],
+    id: 'station', glyph: '赶', word: 'Hurry', place: 'in the station', look: 'stationside', music: 'station', outdoors: false,
+    kinds: [], spacing: 0, fill: 0, seconds: 11.5, lead: 9, tail: 30, limitX: 3.6, limitY: 2.34, ahead: 110,
+    clear: [[STAIR.at - 3, STAIR.at + STAIR.run + 4]],
+    side: {
+      hop: ['s_belt', 's_wet', 's_cases'],
+      duck: ['s_lowsign'],
+      ride: [['s_bench'], ['s_kiosk']],
+      convoy: ['s_bench', 's_kiosk'],
+      pieces: { hop: 3, duck: 3, hopduck: 1.8, duckhop: 1.8, double: 1.2, ride: 2.4, convoy: 1.6, islands: 1.2 },
+      script: () => ['gates'],
+    },
     ground: (s) => -STAIR.drop * clamp((s - STAIR.at) / STAIR.run),
-    angles: [angle({ y: 1.95, z: 3.2 }), LOW, LEAN_R, angle({ x: 0, y: 2.95, z: 3.9, ly: 0.5, lz: 7, fov: 74 }), LEAN_L],
-    script: () => [[0.35, 'gate', 'gate', 'gate', 1]],
+    angles: [],
     setup(g, rng, len) {
-      stationScenery(g.stage, rng, len, STAIR);
-      const cars = (g.vehicles = passingTrain(g.stage, 9, -STAIR.drop));
+      stationSide(g.stage, rng, len, STAIR, g.level.obstacles[0]?.s ?? 20);
+      // it comes in right behind her, overtakes her, and stops where she will be
+      const cars = (g.vehicles = Array.from({ length: 7 }, (_, i) => g.stage.place('traincar', i * 19.4, -3.2, { y: -STAIR.drop }, 'solid', true)));
+      const from = STAIR.at + STAIR.run + 6;
       let roared = false;
       return (_dt, s) => {
-        U.uBend.value.x = U.uBend.value.y = 0;
-        const p = clamp((s / len - 0.27) / 0.62);
-        const tail = lerp(0.27 * len - 195, len - 84, easeOut(p, 2.1));
+        const p = clamp((s - from) / (len - 6 - from));
+        const tail = lerp(from - 170, len - 62, easeOut(p, 2.1));
         cars.forEach((c, i) => (c.s = tail + i * 19.4));
         if (p > 0 && !roared) {
           roared = true;
@@ -197,26 +213,35 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   office: {
-    id: 'office', glyph: '卷', word: 'Grind', place: 'in the office', look: 'office', music: 'office', pace: 0.94, outdoors: false,
-    kinds: ['chair', 'files', 'desk', 'banner', 'copier', 'cooler', 'partition', 'meeting', 'walker'],
-    spacing: 1.95, seconds: 10.5, lead: 18, tail: 20, fill: 0.68, limitX: 3.4, limitY: 2.6, airy: true, ahead: 100, ground: flat,
-    angles: [angle({ y: 1.95, z: 3.1 }), LOW, LEAN_L, angle({ x: 0, y: 2.55, z: 3.7, ly: 0.5, lz: 7, fov: 76 }), LEAN_R],
+    id: 'office', glyph: '卷', word: 'Grind', place: 'in the office', look: 'officeside', music: 'office', outdoors: false,
+    kinds: [], spacing: 0, fill: 0, seconds: 11.5, lead: 18, tail: 20, limitX: 3.4, limitY: 2.6, ahead: 110, ground: flat, angles: [],
+    side: {
+      hop: ['s_files', 's_copier'],
+      duck: ['s_slogan'],
+      ride: [['s_desks'], ['s_desks', 's_desks'], ['s_desks', 's_cabinet'], ['s_cabinet', 's_cabinet'], ['s_desks', 's_desks', 's_desks']],
+      oncoming: ['s_chair'],
+      pieces: { hop: 2, duck: 2.4, hopduck: 1.4, duckhop: 1.4, double: 0.8, ride: 3, islands: 2.4, under: 2, oncoming: 1.4 },
+    },
     setup(g, rng, len) {
-      officeScenery(g.stage, rng, len);
+      officeSide(g.stage, rng, len);
       let next = 0.5;
       let t = 0;
       return (dt, s) => {
-        U.uBend.value.x = U.uBend.value.y = 0;
         t += dt;
         if (t > next) {
           next = t + 0.35 + Math.random() * 0.7;
-          const side = Math.random() < 0.5 ? -1 : 1;
-          g.bits.sheets(side * 3.4, 1.1, -(s + 9 + Math.random() * 12), 5, 2.1, 6);
+          g.bits.sheets(-2.6, 1.1, -(s + 5 + Math.random() * 12), 5, 2.1, 6);
         }
       };
     },
   },
 };
+
+/** How fast she goes there, in metres a second. Side-on that depends on the shape of the page as well. */
+export const speedOf = (z: Zone, day: number, aspect: number) => (z.side ? sideSpeed(day, aspect) : cruise(day) * (z.pace ?? 1));
+
+export const layOut = (z: Zone, stage: Pick<Stage, 'place'>, rng: Rng, speed: number, day: number): Level =>
+  z.side ? buildCourse({ ...z, side: z.side }, stage, rng, speed, day, z.ground) : buildLevel({ ...z, script: z.script?.(day) }, stage, rng, speed, day, z.ground);
 
 /** The running order of a day. */
 export const ORDER: readonly ZoneId[] = ['street', 'bike', 'bus', 'station', 'train', 'office'];
