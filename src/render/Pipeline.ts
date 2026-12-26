@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smooth } from '../core/math';
 import { hex, U } from './uniforms';
 import type { InkMaterial } from './InkMaterial';
 
@@ -15,9 +16,9 @@ export const FX = {
   shutter: 1 / 75,
   /** Pen strokes laid over fast movement. */
   uStreak: u(0.6),
-  /** Vanishing point of the current motion, in uv. */
+  /** Vanishing point of the current motion, in uv. It stays where it was when the motion stops. */
   uFoe: u(new THREE.Vector2(0.5, 0.55)),
-  /** What the ink burst closes in on: the vanishing point, but never outside the picture. */
+  /** What the ink burst closes in on: the vanishing point, or the middle of the page if that is nowhere near it. */
   uFocus: u(new THREE.Vector2(0.5, 0.52)),
   /** Black ink spikes closing in from the edges, 0..1 */
   uBurst: u(0),
@@ -639,9 +640,10 @@ export class Pipeline {
       FX.uFoe.value.set(((f.x * e[0]!) / w) * 0.5 + 0.5, ((f.y * e[5]!) / w) * 0.5 + 0.5);
       U.uThin.value = (1.25 * U.uPen.value) / e[5]! / this.sheet.y;
     }
+    // much to one side of the middle, and a burst would leave the other half of a wide page black
     const v = FX.uFoe.value;
-    const inside = v.x > 0.25 && v.x < 0.75 && v.y > 0.2 && v.y < 0.8;
-    FX.uFocus.value.set(inside ? v.x : 0.5, inside ? v.y : 0.52);
+    const near = (d: number) => d * (1 - smooth(0.05, 0.25, Math.abs(d)));
+    FX.uFocus.value.set(0.5 + near(v.x - 0.5), 0.52 + near(v.y - 0.52));
 
     this.ink.render(r, this.inkRT);
     this.speed.render(r, this.speedRT);

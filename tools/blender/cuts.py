@@ -70,34 +70,166 @@ def nightstand():
 nightstand()
 
 
-# -- stairwell: one storey of a square spiral, stacked by the game ------------------------------------
+# -- stairwell: one storey of a walk-up with a gap down the middle, stacked by the game. She takes the gap ----------
+#    Flights climb the long sides, doors open onto the landing at the front, and there is a window half way up at the back.
+def well_rail(B, a, b, wide=.08, high=.055, m=None):
+    """A wooden handrail from a to b."""
+    a, b = V(a), V(b)
+    d = b - a
+    pitch, turn = math.degrees(math.atan2(d.z, math.hypot(d.x, d.y))), math.degrees(math.atan2(-d.x, d.y))
+    t = Matrix.Translation((a + b) / 2) @ rot(0, 0, turn) @ rot(pitch, 0, 0)
+    B.rbox((0, 0, 0), (wide, d.length + wide * .5, high), 'wood', .014, m=t if m is None else m @ t)
+
+
 def stairwell():
+    H, X, Y, W, L, N = 2.8, .75, 1.45, 1.15, 1.25, 8
+    OX, OY = X + W, Y + L
+    h, run, R = H / 2 / N, 2 * Y / N, X + .045
     B = MB()
-    H, R, W, N = 2.8, 1.05, 1.35, 7
-    zs = H / 4
-    corners = [(R, -R), (R, R), (-R, R), (-R, -R)]
-    for k in range(4):
-        m = rot(0, 0, 90 * k)
-        z0 = zs * k
-        # a flight along +Y on the +X side, then a corner landing
+    glass = MB()
+    for k in range(2):
+        # the second flight is the first one turned round, half a storey up
+        m = rot(0, 0, 180 * k) @ Matrix.Translation((0, 0, k * H / 2))
+        up = H / 2
         for i in range(N):
-            y0 = -R + 2 * R * i / N
-            z = z0 + zs * (i + 1) / N
-            B.bbox((R, y0, z - .14), (R + W, y0 + 2 * R / N, z), 'concrete', m=m)
-            B.bbox((R, y0, z - .002), (R + W, y0 + .035, z + .006), 'cream', m=m)
-        B.bbox((R, R, z0 + zs - .14), (R + W, R + W, z0 + zs), 'concrete', m=m)
-        for i in range(8):
-            t = i / 7
-            y = -R + 2 * R * t
-            z = z0 + zs * t
-            B.bbox((R - .012, y - .012, z), (R + .012, y + .012, z + .92), 'ink', m=m)
-        B.tube([(R, -R, z0 + .92), (R, R, z0 + zs + .92)], .035, 6, 'wood', m=m)
-        # outer wall, with somebody's clutter
-        B.bbox((R + W, -R - W, z0), (R + W + .12, R + W, z0 + zs + .002), 'tile', m=m)
-        B.bbox((R + W - .015, -R - W, z0), (R + W + .01, R + W, z0 + .10), 'leaf', m=m)
-    B.rbox((R + .9, R + .8, H * .25 + .25), (.5, .4, .5), 'wood', .02)
-    B.rbox((-R - .9, -R - .8, H * .75 + .2), (.4, .5, .4), 'rust', .02)
-    return reg(B, 'stairwell', None)
+            y, z = Y - run * i, h * (i + 1)
+            B.bbox((X, y - run, z - .16), (OX, y, z), 'concrete', m=m)
+            B.bbox((X, y - .05, z - .014), (OX, y + .012, z + .006), 'cream', m=m)
+        B.bbox((-OX, -OY, up - .16), (OX, -Y, up), 'tile' if k else 'pale', m=m)
+        B.bbox((-X, -Y - .03, up - .17), (X, -Y + .012, up + .008), 'cream', m=m)
+        # rails: up the flight, then across the end of the gap
+        well_rail(B, (R, Y, .98), (R, -Y, up + .98), m=m)
+        well_rail(B, (R, -Y - .045, up + .98), (-R, -Y - .045, up + .98), m=m)
+        for i in range(2 * N):
+            y = Y - run * (i + .5) / 2
+            B.bbox((R - .011, y - .011, h * (i // 2 + 1)), (R + .011, y + .011, .96 + (Y - y) / (2 * Y) * up), 'ink', m=m)
+        for i in range(1, 10):
+            x = -R + 2 * R * i / 10
+            B.bbox((x - .011, -Y - .056, up), (x + .011, -Y - .034, up + .96), 'ink', m=m)
+        for x in (R, -R):
+            B.bbox((x - .035, -Y - .08, up - .30), (x + .035, -Y - .01, up + 1.06), 'char', m=m)
+        # the wall beside it, painted to elbow height like every stairwell of its age
+        B.bbox((OX, -OY - .12, -k * H / 2), (OX + .12, OY + .12, H - k * H / 2 + .002), 'tile', m=m)
+        for (y0, z0), (y1, z1) in (((OY, 0), (Y, 0)), ((Y, 0), (-Y, up)), ((-Y, up), (-OY, up))):
+            B.prism([(y1, z1), (y0, z0), (y0, z0 + 1.15), (y1, z1 + 1.15)], OX - .008, OX + .01, 'leaf', axis='x', m=m)
+    a, b = H / 2 - .16, H * 1.5 - .158
+
+    # the back wall and its window
+    lo, hi, w = H / 2 + .92, H / 2 + 2.12, .62
+    for p, q in (((-OX, a), (-w, b)), ((w, a), (OX, b)), ((-w, a), (w, lo)), ((-w, hi), (w, b))):
+        B.bbox((p[0], -OY - .12, p[1]), (q[0], -OY, q[1]), 'tile')
+    B.bbox((-OX, -OY - .01, H / 2), (OX, -OY + .008, lo - .04), 'leaf')
+    B.bbox((-w - .06, -OY - .02, lo - .05), (w + .06, -OY + .12, lo), 'pale')
+    for x in (-w, 0, w):
+        B.bbox((x - .025, -OY - .09, lo), (x + .025, -OY - .03, hi), 'char')
+    for z in (lo + .02, lo + .82, hi - .02):
+        B.bbox((-w, -OY - .09, z - .022), (w, -OY - .03, z + .022), 'char')
+    glass.bbox((-w, -OY - .08, lo), (w, -OY - .06, hi), 'lamp')
+
+    # the front wall: two flats, what they have pasted up for luck, and their meters
+    B.bbox((-OX, OY, a + H / 2), (OX, OY + .12, b + H / 2), 'tile')
+    B.bbox((-OX, OY - .008, H), (OX, OY + .01, H + 1.15), 'leaf')
+    for s in (1, -1):
+        x = s * 1.05
+        B.bbox((x - .50, OY - .05, H), (x + .50, OY + .01, H + 2.10), 'steel')
+        B.bbox((x - .43, OY - .075, H + .02), (x + .43, OY - .04, H + 2.03), 'slate')
+        for z in (.55, 1.45):
+            B.bbox((x - .33, OY - .085, H + z - .36), (x + .33, OY - .07, H + z + .36), 'char')
+        B.bbox((x - s * .36 - .02, OY - .14, H + .98), (x - s * .36 + .02, OY - .07, H + 1.12), 'pale')
+        for e in (-.59, .59):
+            B.bbox((x + e - .055, OY - .012, H + .72), (x + e + .055, OY + .01, H + 1.95), 'red')
+    B.rbox((0, OY - .06, H + 1.55), (.34, .12, .46), 'steel', .01)
+    for i in range(3):
+        B.bbox((-.13 + i * .10, OY - .13, H + 1.52), (-.06 + i * .10, OY - .115, H + 1.66), 'char')
+    # pipes all the way down
+    for x, r, c in ((OX - .10, .05, 'steel'), (OX - .24, .032, 'rust'), (-OX + .10, .04, 'steel')):
+        B.cyl((x, -OY + .10, 0), (x, -OY + .10, H), r, r, 8, c, caps=(False, False))
+        B.cyl((x, -OY + .10, H / 2 + .32), (x, -OY + .10, H / 2 + .40), r * 1.5, r * 1.5, 8, c)
+    reg(B, 'stairwell', None)
+    reg(glass, 'stairglass', None)
+
+    # what will not fit in the flats: three storeys' worth
+    rng = random.Random(4)
+    B = MB()
+    z = H / 2
+    for i in range(11):
+        at = (1.02 + (i % 4) * .22 + (.1 if i > 6 else 0), -OY + .20 + (i // 4 % 2) * .2, z + .10 + (i // 7) * .17)
+        B.ellipsoid(at, (.12, .15, .10), 'pale' if i % 3 else 'fog', 8, 5, rm=rot(0, 0, rng.uniform(-60, 60)).to_3x3())
+    B.rbox((-1.5, -OY + .28, z + .22), (.52, .42, .44), 'ochre', .01, r=(0, 0, 6))
+    B.rbox((-1.45, -OY + .30, z + .58), (.40, .34, .28), 'wood', .01, r=(0, 0, -14))
+    B.rbox((-1.62, Y + .42, H + .30), (.36, .60, .60), 'wood', .015)
+    B.cyl((1.72, Y + .15, H), (1.80, Y + .22, H + 1.35), .014, .014, 6, 'wood')
+    B.box((1.71, Y + .14, H + .06), (.10, .26, .12), 'cream')
+    reg(B, 'stairjunk_a', 40)
+    B = MB()
+    for i in range(36):
+        B.cyl((-1.74 + (i % 4) * .135, -OY + .10 + (i // 4 % 3) * .135, z + (i // 12) * .085), (-1.74 + (i % 4) * .135, -OY + .10 + (i // 4 % 3) * .135, z + .08 + (i // 12) * .085), .062, .062, 9, 'black')
+    B.cyl((1.35, -OY + .34, z), (1.35, -OY + .34, z + .17), .19, .27, 16, 'busblue')
+    B.rbox((1.60, Y + .45, H + .42), (.44, .50, .84), 'cream', .02)
+    B.bbox((1.37, Y + .24, H + .70), (1.385, Y + .66, H + .80), 'steel')
+    reg(B, 'stairjunk_b', 40)
+    # somebody's bicycle, up here where it will not be stolen
+    B = MB()
+    m = Matrix.Translation((.15, -OY + .17, z)) @ rot(9, 0, 0)
+    for x in (-.52, .52):
+        B.tube([(x + math.cos(TAU * i / 20) * .33, 0, .34 + math.sin(TAU * i / 20) * .33) for i in range(20)], .020, 5, 'ink', closed=True, m=m)
+        for i in range(5):
+            c, s = math.cos(math.pi * i / 5) * .32, math.sin(math.pi * i / 5) * .32
+            B.tube([(x - c, 0, .34 - s), (x + c, 0, .34 + s)], .004, 3, 'fog', m=m)
+    for p, q in (((-.52, 0, .34), (-.12, 0, .34)), ((-.12, 0, .34), (-.24, 0, .86)), ((-.12, 0, .34), (.36, 0, .78)), ((-.20, 0, .74), (.34, 0, .84)), ((-.52, 0, .34), (-.21, 0, .76)), ((.52, 0, .34), (.36, 0, .98))):
+        B.tube([p, q], .017, 6, 'busblue', m=m)
+    B.tube([(.36, -.27, 1.0), (.40, -.10, 1.02), (.40, .10, 1.02), (.36, .27, 1.0)], .013, 6, 'steel', m=m)
+    B.rbox((-.25, 0, .90), (.26, .15, .06), 'ink', .02, m=m)
+    B.rbox((-1.55, Y + .50, H + .16), (.50, .80, .32), 'ochre', .01, r=(0, 0, 4))
+    B.rbox((-1.55, Y + .46, H + .44), (.42, .50, .24), 'pale', .01, r=(0, 0, -9))
+    reg(B, 'stairjunk_c', 40)
+
+    # the bottom: a tiled floor that has seen worse, and the way out under the first landing
+    B = MB()
+    B.bbox((-OX - .12, -OY - .12, -.30), (OX + .12, OY + 5, 0), 'tile')
+    for i in range(-2, 3):
+        B.bbox((i * .9 - .45 - .006, -OY, .0), (i * .9 - .45 + .006, OY + 5, .003), 'slate')
+    for i in range(-3, 9):
+        B.bbox((-OX, i * .9 - .45 - .006, .0), (OX, i * .9 - .45 + .006, .003), 'slate')
+    B.bbox((-OX, -OY - .12, 0), (OX, -OY, H / 2 - .158), 'tile')
+    for s in (1, -1):
+        B.bbox((min(s * 1.05, s * OX), OY, 0), (max(s * 1.05, s * OX), OY + .12, H - .158), 'tile')
+    B.bbox((-1.05, OY, 2.35), (1.05, OY + .12, H - .158), 'tile')
+    # one half of the front door is open already, as it is from outside
+    B.bbox((-1.05, OY + .02, 0), (0, OY + .08, 2.35), 'rust')
+    reg(B, 'stairfoot', None)
+
+    # what her landing does to it
+    B = MB()
+
+    def crack(p, ang, far, wide):
+        """One line of it, zigzagging outwards from p, and what splits off on the way."""
+        pts = [p]
+        side = rng.choice((-1, 1))
+        while (pts[-1] - p).length < far:
+            side = -side
+            way = ang + side * rng.uniform(.1, .62)
+            pts.append(pts[-1] + V(math.cos(way), math.sin(way), 0) * rng.uniform(.05, .14))
+            if wide > .006 and rng.random() < .34:
+                crack(pts[-1], ang + side * rng.uniform(.5, .95), far * rng.uniform(.2, .45), wide * .55)
+        left, right = [], []
+        for j, q in enumerate(pts):
+            d = (pts[min(j + 1, len(pts) - 1)] - pts[max(j - 1, 0)]).normalized()
+            w = wide * (1 - j / (len(pts) - 1)) ** .7 + .0008
+            left.append(q + V(-d.y, d.x, 0) * w)
+            right.append(q + V(d.y, -d.x, 0) * w)
+        B.add(left + right, [(j, len(pts) + j, len(pts) + j + 1, j + 1) for j in range(len(pts) - 1)], 'ink')
+
+    ring = []
+    for i in range(13):
+        a = TAU * (i + rng.uniform(-.35, .35)) / 13
+        r = rng.uniform(.14, .32)
+        ring.append(V(math.cos(a) * r, math.sin(a) * r, .004))
+        crack(ring[-1], a, rng.uniform(.3, .95), rng.uniform(.007, .013))
+    # where her feet were, the tile is in pieces
+    for p, q in [(ring[i], ring[(i + 1) % 13]) for i in range(13) if i % 4] + [(ring[0], ring[5]), (ring[3], ring[9]), (ring[7], ring[12])]:
+        crack(p, math.atan2(q.y - p.y, q.x - p.x), (q - p).length * .8, .006)
+    reg(B, 'cracks', None)
 
 
 stairwell()
@@ -484,8 +616,11 @@ if out:
         D[n].location = (0, -.056, .12)
     D['hand_hour'].rotation_euler = (0, math.radians(250), 0)
     preview(os.path.join(out, 'cut_alarm.png'), (.12, -.85, .30), (0, 0, .12), lens=50, res=(640, 480))
-    only(['stairwell'])
-    preview(os.path.join(out, 'cut_stairs.png'), (.3, -.2, 9), (0, 0, 0), lens=26, res=(640, 480))
+    only(['stairwell', 'stairglass', 'stairjunk_a', 'stairjunk_b', 'stairjunk_c', 'stairfoot', 'cracks'])
+    preview(os.path.join(out, 'cut_stairs.png'), (.1, -.1, 5.6), (0, 0, 0), lens=16, res=(900, 700))
+    preview(os.path.join(out, 'cut_stairs_in.png'), (-.2, 1.2, 4.2), (.6, -2.6, 1.2), lens=20, res=(900, 700))
+    D['stairwell'].hide_render = True
+    preview(os.path.join(out, 'cut_stairs_junk.png'), (.4, -.4, 6.2), (0, .1, 0), lens=22, res=(900, 700))
     only(['punch', 'card'])
     D['card'].location = (0, -.09, -.12)
     preview(os.path.join(out, 'cut_punch.png'), (-.5, -2.4, .25), (.1, 0, .1), lens=35, res=(640, 480))

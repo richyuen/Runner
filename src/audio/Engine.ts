@@ -5,7 +5,7 @@ import type { Section, Sfx, Sound } from './Sound';
 /** Loudness of each effect in the mix. */
 const VOLUME: Record<Sfx, number> = {
   step: 0.2, jump: 0.42, land: 0.5, slide: 0.42, lane: 0.34, tick: 0.34, coffee: 0.8, close: 0.55, trip: 0.85, crash: 1, bump: 0.75, bowl: 0.85, bell: 0.42, slam: 0.95, door: 0.95, horn: 0.5, train: 0.8,
-  beep: 0.5, stamp: 1, cut: 0.6, whoosh: 0.6, gate: 0.4, splash: 0.5, crank: 0.5, clock: 0.4, late: 1, pulse: 0.8, go: 0.7, brush: 0.5,
+  beep: 0.5, stamp: 1, cut: 0.6, whoosh: 0.6, gate: 0.4, splash: 0.5, crank: 0.5, clock: 0.4, late: 1, pulse: 0.8, go: 0.7, brush: 0.5, fall: 0.8, thump: 1,
 };
 /** Effects heavy enough for the band to get out of their way. */
 const HEAVY = new Set<Sfx>(['crash', 'trip', 'slam', 'stamp', 'late', 'door']);
@@ -55,7 +55,8 @@ export class Engine implements Sound {
   private quiet = false;
   private held = false;
   private last = new Map<Sfx, number>();
-  private bell: AudioBufferSourceNode | null = null;
+  /** Whatever goes on until something puts a stop to it: the alarm clock, or the air on her way down the stairs. */
+  private long: AudioBufferSourceNode | null = null;
 
   /** Work out every sound, in the background: it is the best part of a second of arithmetic. */
   prepare() {
@@ -157,6 +158,7 @@ export class Engine implements Sound {
     if (!c) return;
     this.held = false;
     const now = c.currentTime;
+    this.hush(now);
     this.next = now + 0.012;
     this.open(now);
     this.tone.frequency.setValueAtTime(SONGS[s]?.tone ?? 16000, now);
@@ -189,6 +191,11 @@ export class Engine implements Sound {
       this.next += now;
       this.open(now);
     }
+  }
+
+  private hush(now: number) {
+    this.long?.stop(now + 0.004);
+    this.long = null;
   }
 
   /** Silence the band as it stands, including notes already queued. */
@@ -265,12 +272,9 @@ export class Engine implements Sound {
       const n = Math.min(14, Math.max(0, pitch - 1));
       rate = Math.pow(2, (PENTATONIC[n % 5]! + 12 * Math.floor(n / 5)) / 12);
     } else if (LOOSE.has(name)) rate *= 0.95 + Math.random() * 0.1;
-    if (name === 'slam' && this.bell) {
-      this.bell.stop(now + 0.004);
-      this.bell = null;
-    }
+    if (name === 'slam' || name === 'thump') this.hush(now);
     const src = this.play(name, this.fx, now, v * VOLUME[name], rate, 0, name === 'crash' || name === 'door' || name === 'late' || name === 'close' ? 0.16 : 0);
-    if (name === 'bell') this.bell = src;
+    if (name === 'bell' || name === 'fall') this.long = src;
     if (HEAVY.has(name)) {
       const d = this.duck.gain;
       d.cancelScheduledValues(now);

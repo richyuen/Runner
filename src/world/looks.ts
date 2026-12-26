@@ -73,9 +73,21 @@ export const LOOKS = {
     line: [1.2, 1, 1.8, 0.5], grade: [0.56, 1.18, 0.0, 0.6], shadowTint: '#17242c', lightTint: '#f4ecd6', hatch: 1.1, cloud: 0, lamps: 1, shadow: 1,
   },
   stairwell: {
-    sun: [0.45, 0.8, 0.3], lit: [1.25, 1.15, 0.95], shade: [0.5, 0.57, 0.61], bounce: [0.03, 0.03, 0.03],
-    horizon: '#39454b', zenith: '#262f35', glow: '#39454b', fog: [0.022, 1.5, 0.9, 0.0],
-    line: [1.2, 1, 2, 0.65], grade: [0.5, 1.22, 0.0, 0.7], shadowTint: '#121b21', lightTint: '#f5ead0', hatch: 1.15, cloud: 0, lamps: 0, shadow: 1,
+    sun: [0.02, 0.75, 0.66], lit: [1.4, 1.28, 1.04], shade: [0.6, 0.67, 0.72], bounce: [0.03, 0.03, 0.03],
+    horizon: '#2b363c', zenith: '#262f35', glow: '#2b363c', fog: [0.066, 1.5, 0.94, 0.0],
+    line: [1.1, 1, 1.6, 0.6], grade: [0.55, 1.2, 0.0, 0.55], shadowTint: '#121b21', lightTint: '#f8edd2', hatch: 1.1, cloud: 0, lamps: 1, shadow: 1,
+  },
+  // the bottom of it, where the light comes in at the front door: that is the way out
+  hallway: {
+    sun: [0.158, 0.37, -0.9], lit: [1.24, 1.16, 0.98], shade: [0.6, 0.67, 0.72], bounce: [0.03, 0.03, 0.03],
+    horizon: '#4a565b', zenith: '#262f35', glow: '#4a565b', fog: [0.05, 1.5, 0.94, 0.0],
+    line: [1.1, 1, 1.6, 0.6], grade: [0.6, 1.18, 0.0, 0.5], shadowTint: '#121b21', lightTint: '#f8edd2', hatch: 1.1, cloud: 0, lamps: 1, shadow: 1,
+  },
+  // the instant she lands: the page is left white, and only what is dark already is on it
+  impact: {
+    sun: [0.158, 0.37, -0.9], lit: [1.62, 1.6, 1.52], shade: [1.5, 1.48, 1.43], bounce: [0.1, 0.1, 0.09],
+    horizon: '#f5eedb', zenith: '#f5eedb', glow: '#f5eedb', fog: [0.11, 2.4, 1.0, 0.0],
+    line: [1.3, 1, 1.6, 0], grade: [0.9, 1.3, 0.05, 0.1], shadowTint: '#121b21', lightTint: '#fbf5e4', hatch: 0.3, cloud: 0, lamps: 1, shadow: 1,
   },
   title: {
     sun: [-0.42, 0.2, 0.8], lit: [1.1, 0.98, 0.76], shade: [0.36, 0.43, 0.47], bounce: [0.03, 0.035, 0.035],

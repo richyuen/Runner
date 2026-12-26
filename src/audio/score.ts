@@ -57,16 +57,19 @@ export const SONGS: Record<Section, Song | null> = {
 
   wake: { root: 0, tone: 14000, parts: [{ i: 'tock', p: 'X...x...X...x...', v: 1.1, wet: 0.1 }] },
 
-  // two bars, all uphill: toothbrush, stairs, door
+  // three bars: toothbrush, then nothing but the clock while she is in the air, and from where she lands to the door
   rush: {
     root: 0, tone: 14000, swell: true,
     parts: [
-      { i: 'snare', p: ['g.g.g.g.x.x.x.x.', 'xxxxxxxxXXXXXX..'], v: 0.72 },
-      { i: 'kick', p: ['X...x...X...x...', 'X...X...X.X.X...'], v: 0.95 },
-      { i: 'drum', p: ['x..x..x.x..x..x.', 'x.x.x.x.xxxxxx..'], v: 0.6, pan: -0.3 },
-      { i: 'riser', p: ['X...............', '................'], v: 0.62 },
-      { i: 'bass', p: ['0 . 0 . 0 . 0 . 1 . 1 . 1 . 1 .', '3 . 3 . 3 . 3 . 5 . 5 . 6 6 . .'], v: 0.72, len: 1.6 },
-      { i: 'wood', p: 'x.x.x.x.x.x.x.x.', v: 0.34, pan: 0.3 },
+      { i: 'snare', p: ['g.g.g.g.x.x.X...', '............ggxx', '.....gxxXXXXXX..'], v: 0.72 },
+      { i: 'kick', p: ['X...x...X...x...', '................', 'X.....X.X.X.X...'], v: 0.95 },
+      { i: 'drum', p: ['x..x..x.x..xx...', '................', 'X....x.xxxxxxx..'], v: 0.6, pan: -0.3 },
+      { i: 'riser', p: ['X...............', '................', '................'], v: 0.62 },
+      { i: 'bass', p: ['0 . 0 . 0 . 0 . 1 . 1 . 1 . . .', '. . . . . . . . . . . . . . . .', '0 . . . . . 3 . 5 . 5 . 6 6 . .'], v: 0.72, len: 1.6 },
+      { i: 'wood', p: ['x.x.x.x.x.x.x...', '................', '......x.x.x.x...'], v: 0.34, pan: 0.3 },
+      { i: 'tock', p: ['................', 'X...x...X...x...', '................'], v: 0.8, wet: 0.4 },
+      { i: 'impact', p: ['................', '................', 'X...............'], v: 0.85, wet: 0.15 },
+      { i: 'cymbal', p: ['................', '................', 'X...............'], v: 0.36, wet: 0.15 },
     ],
   },
 

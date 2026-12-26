@@ -2,7 +2,7 @@
 
 It is 8:59:30 and work starts at nine. An endless commute in ink and orange, for the browser.
 
-![Twelve moments from the game: the title, brushing her teeth, the stairwell, the street, a bike, a bus, the station, the train, the office, rain, snow, and arriving late](docs/shots.jpg)
+![Twelve moments from the game: the title, brushing her teeth, jumping down the stairwell, the street, a bike, a bus, the station, the train, the office, rain, snow, and arriving late](docs/shots.jpg)
 
 The look and the pace come from the first minute of [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, a cut every other beat, and drums at 184 beats a minute. No footage, drawings or music from it are used: everything here was made for the game.
 

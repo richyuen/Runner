@@ -59,9 +59,8 @@ export class Cuts {
 
   // ---------------------------------------------------------------- stagecraft
 
-  /** `hollow`: the camera will cut it open, so its inside has to be drawn too. */
-  private prop(name: string, seed = 0.31, dark = 0, parent: THREE.Object3D = this.set, hollow = false) {
-    const mat = new InkMaterial({ doubleSide: hollow });
+  private prop(name: string, seed = 0.31, dark = 0, parent: THREE.Object3D = this.set) {
+    const mat = new InkMaterial();
     mat.uniforms.uInst!.value = new THREE.Vector4(seed, 0, dark, 0);
     this.solid.push(mat);
     const m = new THREE.Mesh(this.g.assets.get(name), mat);
@@ -98,6 +97,7 @@ export class Cuts {
     U.uBend.value.set(0, 0, 8, 0);
     U.uSway.value.set(0, 0, 0);
     g.drift.set(0, 0, 0);
+    FX.uFoe.value.set(0.5, 0.52);
     g.hero.root.visible = g.hero.scarf.mesh.visible = false;
     g.hero.root.rotation.set(0, 0, 0);
     g.hero.body.rotation.set(0, 0, 0);
@@ -241,14 +241,14 @@ export class Cuts {
     g.hud.title(false, g.best);
     const quick = g.day > 1;
     yield* this.alarm(quick ? 0.62 : 0.95);
-    // two bars of drums from the slam of the clock to the first stride, and every cut on the beat
+    // three bars from the slam of the clock to the first stride, every cut on the beat: she jumps in the second and lands on the third
     this.over = 0;
     if (!g.skip) {
       g.audio.section('rush', Math.min(6, g.day - 1), quick ? 8 : 0);
       yield* this.face(quick ? 1 : 2, quick ? 1 : 1.5);
     }
-    if (!g.skip) yield* this.stairwell(2.5 * BEAT);
-    if (!g.skip) yield* this.door((quick ? 1.5 : 2) * BEAT);
+    if (!g.skip) yield* this.stairwell((quick ? 6 : 6.5) * BEAT, 5);
+    if (!g.skip) yield* this.door(2 * BEAT);
     this.strike();
     g.hero.root.visible = g.hero.scarf.mesh.visible = true;
     g.hero.root.rotation.set(0, 0, 0);
@@ -374,57 +374,129 @@ export class Cuts {
     this.over = t;
   }
 
-  private *stairwell(dur: number): Script {
+  /**
+   * The quick way down: over the rail on one hand, and down the middle of the stairs.
+   * She stays where she is and the building goes up past her. She lands two beats before the end.
+   */
+  private *stairwell(dur: number, floors: number): Script {
     const g = this.g;
+    const h = g.hero;
+    const calm = g.juice.calm;
     this.stage('stairwell', 7);
+    FX.shutter = 1 / 44;
     const H = 2.8;
-    const N = 8;
-    for (let i = 0; i < N; i++) this.prop('stairwell', i * 0.13, 0, this.set, true).position.y = -H * (i + 1);
-    this.cast('run', 0, 0, 0);
-    g.sfx('whoosh');
-    const C = 1.05 + 1.35 / 2;
-    /** Position after climbing `a` sides of the square, in three's axes. */
-    const at = (a: number, out: THREE.Vector3) => {
-      const side = Math.floor(a);
-      const f = a - side;
-      const along = lerp(-C, C, f);
-      const rise = (H / 4) * (side + clamp((along + 1.05) / 2.1));
-      const ang = side * (Math.PI / 2);
-      const x = C * Math.cos(ang) - along * Math.sin(ang);
-      const y = C * Math.sin(ang) + along * Math.cos(ang);
-      return out.set(x, rise - H * N, -y);
+    const well = new THREE.Group();
+    this.set.add(well);
+    for (let i = 0; i < floors + 2; i++) {
+      const seed = (i * 0.37 + 0.12) % 1;
+      const glass = this.prop('stairglass', seed, 0, well);
+      // the sun comes in through this one
+      glass.layers.disable(CAST_LAYER);
+      for (const m of [glass, this.prop('stairwell', seed, 0, well), this.prop(`stairjunk_${'abc'[(floors - i + 3) % 3]}`, seed, 0, well)]) m.position.y = H * i;
+    }
+    this.prop('stairfoot', 0.31, 0, well);
+    const cracks = this.prop('cracks', 0.31, 0, well);
+    cracks.visible = false;
+
+    const land = dur - 2 * BEAT;
+    /** When her hand leaves the rail, as a part of the time she has to get down. */
+    const GO = 0.2;
+    const SLIP = 3.6;
+    /** How far above the landing she started from. */
+    const height = (k: number) => {
+      if (k < GO) return 0.4 - 0.45 * Math.pow(k / GO, 1.6);
+      const u = (k - GO) / (1 - GO);
+      return -0.05 - SLIP * (k - GO) - (H * floors - 0.05 - SLIP * (1 - GO)) * u * u;
     };
-    const p = V();
-    const q = V();
+    const up = V();
+    this.cast('drop', 0, 0, 0);
+    h.rate = 0;
+    g.sfx('bump', 0.6, 1.3);
+    g.sfx('jump', 0.8, 0.85);
+    // the scarf has been in the air a moment already
+    h.root.rotation.y = Math.PI;
+    for (let i = 0; i < 24; i++) h.update(1 / 60, V(0, 3, -7));
     let t = this.over;
-    let flight = -1;
+    let last = height(clamp(t / land));
+    let floor = floors - 1;
+    let falling = false;
+    let landed = 0;
+    let white = false;
+    let off = false;
     while (t < dur && !g.skip) {
       const dt = yield;
       t += dt;
-      const k = t / dur;
-      const a = 4 * N - 1.2 - dur * (10.4 * k + 1.3 * k * k);
-      at(a, p);
-      at(a - 0.08, q);
-      const h = g.hero;
-      const ry = Math.atan2(-(q.x - p.x), -(q.z - p.z));
-      h.root.position.copy(p);
-      h.root.rotation.y = ry;
-      h.body.rotation.z = 0.3;
-      h.rate = 1.9;
-      const dir = q.sub(p).normalize();
-      h.smear.value.copy(dir).multiplyScalar(-0.42);
-      h.update(dt, dir.clone().multiplyScalar(-16));
-      // the near plane slices off the flights between the camera and her
-      const up = 5.1 - k * 0.5;
-      this.cam(dt, p.x * 0.52, p.y + up, p.z * 0.52, p.x * 0.56, p.y - 4, p.z * 0.56 - 0.02, 66, a * 0.72 + 0.4, up - 2.2);
-      g.drift.set(-dir.z * 5, -9, dir.x * 5);
-      g.aim(0, p.y, 0);
-      if (Math.floor(a) !== flight) {
-        flight = Math.floor(a);
-        g.sfx('land', 0.55, 1.1 + 0.2 * (flight % 3));
-        g.juice.shake(0.16);
-        g.bits.dust(p.x, p.y, p.z, 4, 1);
+      const k = clamp(t / land);
+      const y = height(k);
+      const speed = dt > 0 ? (last - y) / dt : 0;
+      last = y;
+      well.position.y = -(H * floors + y);
+      // she turns half round on the way down, and the page turns with her, only not quite together
+      const turn = Math.PI * (1 - smooth(0.08, 0.95, k));
+      const page = calm ? 0 : turn + 0.95 * (1 - easeOut(clamp(k / 0.6), 2)) - 0.4 * Math.sin(Math.PI * clamp((k - 0.3) / 0.7));
+      let z = -1.38 * (1 - easeInOut(clamp((k - 0.02) / 0.55)));
+      // close enough for her hand to brush the lens as it lets go; then she drops away, and the camera after her
+      let above = 2.95 - 0.3 * Math.sin(Math.PI * clamp(k / 0.44)) + 1.35 * Math.sin(Math.PI * clamp((k - 0.24) / 0.86));
+      if (k > GO && !falling) {
+        falling = true;
+        g.sfx('fall', 1, 1.2 / (land * (1 - GO)));
       }
+      if (!landed) {
+        h.seek(k);
+        // every landing she drops past
+        if (y < -H * (floors - floor) + 1 && floor > 0) {
+          g.sfx('lane', 0.5 + 0.1 * (floors - floor), 0.62 + 0.1 * (floors - floor));
+          floor--;
+        }
+        h.smear.value.set(0, Math.min(0.3, speed * 0.012), 0);
+        if (k >= 1) {
+          landed = t;
+          h.play('crouch', 60, true);
+          h.smear.value.set(0, 0, 0);
+          cracks.visible = true;
+          white = !calm;
+          g.look(white ? 'impact' : 'hallway');
+          g.sfx('thump');
+          g.juice.shake(1);
+          g.juice.burst(0.72, 6);
+          for (let i = 0; i < 18; i++) {
+            const a = (i / 18) * TAU;
+            g.bits.dust(Math.cos(a) * 0.45, 0, Math.sin(a) * 0.45, 1, 1.6, -Math.sin(a) * 7, Math.cos(a) * 4.5);
+          }
+        }
+      }
+      if (landed) {
+        const since = t - land;
+        if (white && since > 0.09) {
+          white = false;
+          g.look('hallway');
+        }
+        h.seek(Math.max(0.1, since / (2 * BEAT)));
+        // and out through the front, before the stairs have noticed
+        const run = clamp((since - 1.2 * BEAT) / (0.8 * BEAT));
+        z = -3 * run * run;
+        above = lerp(3.1, 2.05 + 0.35 * this.raised, easeOut(clamp(since / 0.12), 3)) + 0.15 * since;
+        h.smear.value.set(0, 0, 0.7 * run);
+        if (run > 0 && !off) {
+          off = true;
+          g.sfx('jump', 0.9, 1.1);
+          g.sfx('step', 1);
+          g.bits.dust(0, 0, 0.35, 8, 1.6, -7);
+        }
+      }
+      h.root.position.set(-0.15 * (z / -1.38) * (landed ? 0 : 1), 0, z);
+      h.root.rotation.y = turn;
+      // it streams up and out behind her, clear of her hat
+      if (landed) this.eye.set(0, 0, 10 * clamp((t - landed) * 3));
+      else this.eye.set(Math.sin(turn + 0.5 * Math.sin(t * 9)) * 7, 3 + Math.min(14, speed), Math.cos(turn + 0.5 * Math.sin(t * 9)) * 7);
+      h.update(dt, this.eye);
+      up.set(-Math.sin(page), 0, -Math.cos(page));
+      // once she is the right way up, low enough on the page for the clock to miss her hat
+      const cz = (landed ? z * 0.2 : z * 0.9) - 0.32 * (1 - this.raised) * smooth(0.65, 1, k);
+      // to begin with the lens is level with the floor above, which would be in the way
+      g.rig.shot(dt, this.pos.set(0, above, cz), this.look.set(0, 0, cz), 66, 0, k < 0.1 ? 0.8 : k < GO ? 0.6 : undefined, up);
+      g.drift.set(0, landed ? 0 : -speed, 0);
+      g.aim(0, 0, 0);
     }
     this.over = t - dur;
   }

@@ -160,8 +160,8 @@ export class Rig {
     this.setFov(clamp(f, 30, 116));
   }
 
-  /** For staged shots: place the camera by hand, with shake still applied. */
-  shot(dt: number, pos: THREE.Vector3, look: THREE.Vector3, fov: number, roll = 0, near = NEAR) {
+  /** For staged shots: place the camera by hand, with shake still applied. `up` is for looking straight down: which way the head of the page points. */
+  shot(dt: number, pos: THREE.Vector3, look: THREE.Vector3, fov: number, roll = 0, near = NEAR, up?: THREE.Vector3) {
     this.time += dt;
     this.cam.near = near;
     this.x = NaN;
@@ -170,7 +170,8 @@ export class Rig {
     const d = pos.distanceTo(look) * 0.055;
     this.cam.position.copy(pos).add(_t.set(n(1, 41) * j * d, n(2, 47) * j * d, 0));
     this.cam.up.set(0, 1, 0);
-    if (Math.abs(pos.x - look.x) + Math.abs(pos.z - look.z) < 0.01) this.cam.up.set(0, 0, -1);
+    if (up) this.cam.up.copy(up);
+    else if (Math.abs(pos.x - look.x) + Math.abs(pos.z - look.z) < 0.01) this.cam.up.set(0, 0, -1);
     this.cam.lookAt(look);
     this.cam.rotateZ(roll + n(3, 37) * j * 0.05);
     const tall = this.aspect < 1 ? clamp((1 - this.aspect) / 0.55) : 0;

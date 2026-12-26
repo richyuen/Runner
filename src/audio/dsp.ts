@@ -261,6 +261,14 @@ export const EFFECTS: Record<string, () => Wave> = {
   late: () => level(mix([INSTRUMENTS.gong(), 1], [INSTRUMENTS.impact(), 0.9], [filter(sweep(1.5, (t) => 300 * exp(-t * 2.3), (t) => exp(-t * 1.8)), 'lp', 900), 0.4]), 0.98, 0.3),
   pulse: () => level(drive(sweep(0.8, (t) => 30 + 46 * exp(-t * 5), (t) => sin(Math.PI * min(1, t / 0.8 + 0.05)) * exp(-t * 2.4)), 1.8), 0.95),
   go: () => level(mix([INSTRUMENTS.stab(), 1], [INSTRUMENTS.cymbal(), 0.4]), 0.9),
+  // five floors of air going past her ears, and her coat with it
+  fall: () => level(mix(
+    [filter(make(1.2, (t) => noise() * pow(t / 1.2, 1.7) * (0.72 + 0.28 * sin(TAU * (14 * t + 7 * t * t)))), 'bp', (t) => 210 * pow(13, t / 1.2), 0.9), 1],
+    [filter(hiss(1.2, (t) => pow(t / 1.2, 2.2)), 'lp', (t) => 120 + 420 * (t / 1.2)), 1.2]), 0.9, 0.012),
+  // two feet and a school bag on a stone floor, and then the bits of the floor
+  thump: () => level(drive(mix(
+    [thud(0.8, 88, 5.5), 1.35], [filter(hiss(0.5, (t) => exp(-t * 9)), 'lp', (t) => 420 + 3600 * exp(-t * 22)), 0.9], [filter(hiss(0.06, (t) => exp(-t * 70)), 'bp', 1900, 0.8), 1],
+    ...[0.09, 0.14, 0.17, 0.25, 0.31, 0.42, 0.55].map((at, i) => [INSTRUMENTS[i % 3 ? 'wood' : 'tock'](), 0.24 - i * 0.026, at] as const)), 1.9), 0.98),
   // four strokes to a beat, there and back again
   brush: () => level(filter(make(0.32, (t) => noise() * pow(Math.abs(sin((Math.PI * t) / 0.0815)), 0.7) * (0.6 + 0.4 * noise())), 'bp', (t) => (floor(t / 0.0815) % 2 ? 3100 : 4300), 1.2), 0.6),
 };
