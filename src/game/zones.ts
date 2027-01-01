@@ -7,7 +7,7 @@ import { officeSide, stationSide, streetSide } from '../world/sideview';
 import type { Game } from './Game';
 import { cruise } from './days';
 import { buildLevel, type Level, type LevelSpec, type Row } from './Level';
-import { angle, type Angle } from './Rig';
+import type { Opening, View } from './Rig';
 import { buildCourse, type SideSpec, sideSpeed } from './side';
 import type { Stage } from '../world/Stage';
 
@@ -25,14 +25,16 @@ export interface Zone extends Omit<LevelSpec, 'script'> {
   pace?: number;
   /** Open to the sky: gets the day's weather. */
   outdoors: boolean;
-  /** Walls, and whatever hangs lowest over the way: signs, or the door between two carriages. */
+  /** Walls, and whatever hangs lowest over the way: signs, handrails, or the door between two carriages. */
   limitX: number;
   limitY: number;
+  /** How far she can be off the floor before her hat touches the ceiling, where there is one. */
+  headroom?: number;
   /** How far either side of the middle there are straps at the height of the lens, which had better not run into them. */
   straps?: number;
-  /** Nothing hangs from above, so on the first days the camera can stand higher and see more of the road. */
-  airy?: boolean;
-  angles: Angle[];
+  /** Seen from behind, with three lanes: from where, and how the camera gets there. */
+  view?: View;
+  opening?: Opening;
   /** Seen from the side, with no lanes: what the course is made of. */
   side?: SideSpec;
   /** Stretches of that to leave empty, such as stairs. */
@@ -48,11 +50,6 @@ export interface Zone extends Omit<LevelSpec, 'script'> {
 const flat = () => 0;
 const STAIR: Stair = { at: 48, run: 10, drop: 4.8 };
 
-const LOW = angle({ x: 1.0, y: 0.8, z: 2.75, lx: -0.15, ly: 1.3, lz: 9, fov: 86 });
-const HIGH = angle({ x: 0, y: 4.5, z: 4.7, ly: 0.2, lz: 8, fov: 68 });
-const LEAN_L = angle({ x: -1.15, y: 1.55, z: 2.7, lx: 0.25, lz: 9, fov: 82, roll: 0.13 });
-const LEAN_R = angle({ x: 1.2, y: 1.55, z: 2.7, lx: -0.25, lz: 9, fov: 82, roll: -0.13 });
-
 /** Curves the world a little so no two stretches feel the same. */
 const wander = (s: number, a: number, b: number) => {
   U.uBend.value.x = Math.sin(s * 0.0085 + 0.6) * a;
@@ -62,7 +59,7 @@ const wander = (s: number, a: number, b: number) => {
 export const ZONES: Record<ZoneId, Zone> = {
   street: {
     id: 'street', glyph: '跑', word: 'Run', place: 'on the street', look: 'streetside', music: 'street', outdoors: true,
-    kinds: [], spacing: 0, fill: 0, seconds: 14.5, lead: 24, tail: 38, limitX: 3.4, limitY: 9, ahead: 110, ground: flat, angles: [],
+    kinds: [], spacing: 0, fill: 0, seconds: 14.5, lead: 24, tail: 38, limitX: 3.4, limitY: 9, ahead: 110, ground: flat,
     side: {
       hop: ['s_fence', 's_works', 's_bins', 'heap', 'cabbages', 'boxes'],
       duck: ['s_sign', 's_quilts', 's_scaffold'],
@@ -103,8 +100,9 @@ export const ZONES: Record<ZoneId, Zone> = {
   bike: {
     id: 'bike', glyph: '追', word: 'Chase', place: 'on the bike', look: 'bike', music: 'bike', pace: 1.36, outdoors: true,
     kinds: ['fence', 'heap', 'cabbages', 'works', 'boom', 'pipe', 'washing', 'van', 'cart', 'trike', 'taxi', 'sedan', 'courier', 'oncoming', 'slowbus'],
-    spacing: 2.3, seconds: 9.5, lead: 40, tail: 74, fill: 0.55, limitX: 3.4, limitY: 9, airy: true, ahead: 200, ground: flat,
-    angles: [angle({ y: 1.75, z: 3.9, fov: 78 }), angle({ x: 0.95, y: 0.62, z: 3.2, ly: 1.2, lz: 10, fov: 88 }), HIGH, LEAN_R, angle({ y: 1.75, z: 3.9, fov: 78 }), LEAN_L],
+    spacing: 2.3, seconds: 9.5, lead: 40, tail: 74, fill: 0.55, limitX: 3.4, limitY: 9, ahead: 200, ground: flat,
+    view: { up: 2.9, back: 4.0, at: 0.9, ahead: 9, fov: 72, follow: 0.74 },
+    opening: { turn: 2.82, off: 2.4, up: 0.55, over: 0.05, fov: 60, lean: 0.1, hold: 0.1, swing: 1.5, rise: 0.35 },
     // now there are lanes: one thing to go round, with time to look at it, and then another
     script: (day) => (day > 1 ? undefined : [[0.3, null, 'trike', null, 2], [2.1, null, null, 'van', 1]]),
     setup(g, rng, len) {
@@ -123,8 +121,9 @@ export const ZONES: Record<ZoneId, Zone> = {
   bus: {
     id: 'bus', glyph: '挤', word: 'Squeeze', place: 'on the bus', look: 'bus', music: 'bus', pace: 0.74, outdoors: true,
     kinds: ['crowd2', 'crowd3', 'bags', 'nap', 'carpet', 'walker'],
-    spacing: 1.45, seconds: 7.5, lead: 17, tail: 12, fill: 0.85, pack: true, limitX: 2.0, limitY: 2.06, straps: 0.85, ahead: 78, ground: flat,
-    angles: [angle({ x: 0.1, y: 1.78, z: 2.9, ly: 1.05, fov: 78 }), angle({ x: 0.7, y: 0.72, z: 2.5, lx: -0.1, ly: 1.2, fov: 88 }), angle({ x: -0.8, y: 1.5, z: 2.4, lx: 0.2, ly: 1.1, fov: 86, roll: 0.13 }), angle({ x: 0.8, y: 1.5, z: 2.4, lx: -0.2, ly: 1.1, fov: 86, roll: -0.13 })],
+    spacing: 1.45, seconds: 7.5, lead: 17, tail: 12, fill: 0.85, pack: true, limitX: 2.0, limitY: 1.88, headroom: 0.56, straps: 0.85, ahead: 78, ground: flat,
+    view: { up: 1.88, back: 3.0, at: 1.0, ahead: 7, fov: 78, follow: 0.84 },
+    opening: { turn: 2.88, off: 0.78, up: 1.25, over: 0.11, fov: 46, lean: -0.1, hold: 0.1, swing: 1.3, rise: 0.6 },
     setup(g, rng, len) {
       busScenery(g.stage, rng, len);
       g.outside.clear();
@@ -157,7 +156,6 @@ export const ZONES: Record<ZoneId, Zone> = {
       script: () => ['gates'],
     },
     ground: (s) => -STAIR.drop * clamp((s - STAIR.at) / STAIR.run),
-    angles: [],
     setup(g, rng, len) {
       stationSide(g.stage, rng, len, STAIR, g.level.obstacles[0]?.s ?? 20);
       // it comes in right behind her, overtakes her, and stops where she will be
@@ -180,8 +178,9 @@ export const ZONES: Record<ZoneId, Zone> = {
   train: {
     id: 'train', glyph: '熬', word: 'Endure', place: 'on the metro', look: 'train', music: 'train', pace: 0.8, outdoors: true,
     kinds: ['crowd2', 'crowd3', 'crowd3', 'bags', 'nap', 'carpet', 'walker'],
-    spacing: 1.55, seconds: 10.5, lead: 17, tail: 12, fill: 0.92, pack: true, limitX: 2.15, limitY: 2.0, straps: 0.78, ahead: 74, ground: flat,
-    angles: [angle({ x: 0.1, y: 1.85, z: 2.95, ly: 1.05, fov: 80 }), angle({ x: -0.85, y: 0.78, z: 2.5, lx: 0.1, ly: 1.2, fov: 90 }), angle({ x: 0.9, y: 1.6, z: 2.4, lx: -0.2, ly: 1.1, fov: 86, roll: -0.15 }), angle({ x: 0, y: 2.12, z: 3.3, ly: 0.75, lz: 6, fov: 82 }), angle({ x: -0.9, y: 1.6, z: 2.4, lx: 0.2, ly: 1.1, fov: 86, roll: 0.15 })],
+    spacing: 1.55, seconds: 10.5, lead: 17, tail: 12, fill: 0.92, pack: true, limitX: 2.15, limitY: 2.0, headroom: 0.66, straps: 0.78, ahead: 74, ground: flat,
+    view: { up: 1.92, back: 3.0, at: 1.0, ahead: 7, fov: 80, follow: 0.78 },
+    opening: { turn: -2.86, off: 0.78, up: 1.25, over: 0.11, fov: 46, lean: 0.1, hold: 0.1, swing: 1.3, rise: 0.6 },
     setup(g, rng, len) {
       trainScenery(g.stage, rng, len);
       g.outside.clear();
@@ -214,7 +213,7 @@ export const ZONES: Record<ZoneId, Zone> = {
 
   office: {
     id: 'office', glyph: '卷', word: 'Grind', place: 'in the office', look: 'officeside', music: 'office', outdoors: false,
-    kinds: [], spacing: 0, fill: 0, seconds: 11.5, lead: 18, tail: 20, limitX: 3.4, limitY: 2.6, ahead: 110, ground: flat, angles: [],
+    kinds: [], spacing: 0, fill: 0, seconds: 11.5, lead: 18, tail: 20, limitX: 3.4, limitY: 2.6, ahead: 110, ground: flat,
     side: {
       hop: ['s_files', 's_copier'],
       duck: ['s_slogan'],

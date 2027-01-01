@@ -1,40 +1,50 @@
 import * as THREE from 'three';
-import { clamp, damp, easeInOut, lerp, Spring } from '../core/math';
+import { clamp, damp, lerp, smooth, Spring } from '../core/math';
 import { U } from '../render/uniforms';
 import type { Juice } from './Juice';
 import { layout } from './side';
 
-/** A camera set-up relative to the runner: metres right, up and behind, and where it looks. */
-export interface Angle {
-  x: number;
-  y: number;
-  z: number;
-  lx: number;
-  ly: number;
-  lz: number;
+/** Where the camera rides behind her: metres up and back, and what it looks at, so high and so far ahead of her. */
+export interface View {
+  up: number;
+  back: number;
+  at: number;
+  ahead: number;
   fov: number;
-  roll: number;
-  /** How closely it tracks her sideways, 0..1 */
+  /** How far over to her side of the way it goes with her, 0..1 */
   follow: number;
 }
 
-export const angle = (o: Partial<Angle> = {}): Angle => ({ x: 0.2, y: 2.0, z: 3.3, lx: 0, ly: 1.2, lz: 7, fov: 74, roll: 0, follow: 0.74, ...o });
+/** Where it starts out from: radians round her from straight behind, by way of her right, metres from her head, and metres up. */
+export interface Opening {
+  turn: number;
+  off: number;
+  up: number;
+  /** How far over her head it looks, to keep her face clear of the clock. */
+  over: number;
+  fov: number;
+  lean: number;
+  /** Seconds it stays there, and how many it then takes to get round. */
+  hold: number;
+  swing: number;
+  /** How far round it starts to go up, 0..1: indoors not until it is past the straps, which it comes in under. */
+  rise: number;
+}
 
 export interface ChaseState {
+  view: View;
+  /** How much time has gone by for her, which is less when time is slow. */
+  dt: number;
   s: number;
+  speed: number;
   x: number;
-  y: number;
   vx: number;
-  slide: number;
   /** 0 at a stroll, 1 flat out. */
   rush: number;
-  ground: (s: number) => number;
   limitX: number;
   limitY: number;
   /** Something to keep to one side or the other of, this far from the middle. */
   straps?: number;
-  /** Metres above where the angle would have it, unless that is high already. */
-  lift: number;
   /** Where the camera may be at `s` metres along and `y` up, given what it is passing. */
   room: (s: number, y: number) => Room;
 }
@@ -67,31 +77,39 @@ export interface Room {
   /** What it will have to fit through in a moment. */
   soonLo: number;
   soonHi: number;
-  floor: number;
-  roof: number;
 }
 
-const KEYS = ['x', 'y', 'z', 'lx', 'ly', 'lz', 'fov', 'roll', 'follow'] as const;
 const _t = new THREE.Vector3();
+const _q = new THREE.Quaternion();
 const NEAR = 0.08;
 /** How far off the camera stands when it looks from the side: far enough for things to keep their shape as they go by. */
 const BACK = 24;
 /** How far to stay away from a row of straps, in metres. */
 const ASIDE = 0.36;
+/** How fast it can be made to get out of the way of something, in metres a second. */
+const PUSH = 6;
+/** How soon the camera gives in to being slowed down or hurried along: the more, the sooner. */
+const WEIGHT = 12;
+/** How much nearer to her it may get when she is stopped short, as a part of how far behind her it is. */
+const NEARER = 0.15;
+/** Her head, as she runs or rides: metres up, and in front of where she is. It bobs, and the camera does not. */
+const HEAD = { up: 1.25, on: 0.22 };
 /** Past the feet of the last towers on the title, which are further off than their tops: the camera looks down on them. */
 const FAR = 640;
 
 export class Rig {
   readonly cam = new THREE.PerspectiveCamera(74, 1, NEAR, FAR);
-  private from = angle();
-  private to = angle();
-  readonly cur = angle();
-  private t = 1;
-  private dur = 0.3;
   private x = 0;
-  private lookX = 0;
+  private herX = 0;
   private y = 0;
-  private lookY = 1.2;
+  private across = new Spring(0, 2, 1);
+  private look = new Spring(0, 2.6, 1);
+  private jolt = 0;
+  /** How much further along it is than it should be, and where she was when that was last worked out. */
+  private over = 0;
+  private was = 0;
+  /** How far behind her it should be. */
+  private behind = 4;
   private roll = new Spring(0, 2.6, 0.5);
   private dip = new Spring(0, 5.5, 0.38);
   private fov = new Spring(0, 3.2, 0.7);
@@ -113,26 +131,15 @@ export class Rig {
     this.cam.updateProjectionMatrix();
   }
 
-  /** Jump straight to a new set-up. */
-  cut(a: Angle) {
-    this.from = { ...a };
-    this.to = { ...a };
-    Object.assign(this.cur, a);
-    this.t = 1;
+  /** A new scene: whatever it was doing, it starts afresh. */
+  cut() {
     this.x = NaN;
-  }
-
-  /** Swing to a new set-up over `dur` seconds. */
-  ease(a: Angle, dur: number) {
-    this.from = { ...this.cur };
-    this.to = { ...a };
-    this.t = 0;
-    this.dur = dur;
   }
 
   bump(v: number) {
     this.dip.kick(v * (this.juice.calm ? 0.3 : 1));
   }
+  /** A quick one in or out with the lens. Only from the side: behind her it keeps still. */
   punch(deg: number) {
     this.fov.kick(deg * 12);
   }
@@ -182,54 +189,112 @@ export class Rig {
     U.uBack.value = off;
   }
 
+  /**
+   * It has some weight to it: when she is stopped short it glides on a little before it does the same, though it brakes
+   * in good time not to run up to her. When time slows down so does the camera: `dt` of it goes by in `real` seconds.
+   * Returns how much nearer to her that brings it.
+   */
+  glide(real: number, dt: number, s: number, speed: number, fresh = false) {
+    if (fresh) {
+      this.over = 0;
+      this.pace = speed;
+      this.was = s;
+    }
+    const n = Math.max(1, Math.ceil(real / 0.004));
+    const h = real / n;
+    const gone = (s - this.was) / n;
+    const room = this.behind * NEARER;
+    for (let i = 0; i < n; i++) {
+      const gain = this.pace - speed;
+      let brake = WEIGHT * WEIGHT * this.over + 2 * WEIGHT * gain;
+      if (gain > 0) brake = Math.max(brake, Math.min((gain * gain) / (2 * Math.max(room - this.over, 1e-3)), gain / h));
+      this.pace -= brake * h;
+      this.over += (this.pace * dt) / n - gone;
+    }
+    this.was = s;
+    return this.over;
+  }
+
+  /**
+   * From behind her, and always from the same height. It looks over the top of everything she jumps, and of everything
+   * she ducks under, so it has no need to do either: all it ever does is go along with her to the side.
+   */
   chase(dt: number, c: ChaseState) {
     this.time += dt;
     this.cam.near = NEAR;
-    if (this.t < 1) {
-      this.t = Math.min(1, this.t + dt / this.dur);
-      const k = easeInOut(this.t);
-      for (const n of KEYS) this.cur[n] = lerp(this.from[n], this.to[n], k);
-    }
-    const a = this.cur;
+    const v = c.view;
     const tall = this.aspect < 1 ? clamp((1 - this.aspect) / 0.55) : 0;
-    const z = a.z + tall * 1.5;
-    const h = a.y + tall * 0.35 + c.lift * clamp(3 - a.y);
+    const back = (this.behind = v.back + tall * 1.5);
+    const up = Math.min(v.up + tall * 0.35, c.limitY);
     const fresh = Number.isNaN(this.x);
-    const follow = lerp(a.follow, 0.92, tall);
-    const room = c.room(c.s - z, fresh ? c.ground(c.s - z) + h : this.y);
-    let wx = c.x * follow + a.x * (1 - tall * 0.7);
+    const follow = lerp(v.follow, 0.92, tall);
+    const at = c.s - back + this.glide(dt, c.dt, c.s, c.speed, fresh);
+    const room = c.room(at, up);
+    let wx = c.x * follow;
     if (c.straps) {
       const off = Math.abs(wx) - c.straps;
       if (Math.abs(off) < ASIDE) wx = Math.sign(wx) * (c.straps + (off < 0 ? -ASIDE : ASIDE));
     }
     wx = clamp(clamp(wx, -c.limitX, c.limitX), room.soonLo, room.soonHi);
-    this.x = clamp(fresh ? wx : damp(this.x, wx, 15, dt), room.lo, room.hi);
-    const lx = c.x * lerp(follow, 1, 0.35) + a.lx;
-    this.lookX = fresh ? lx : damp(this.lookX, lx, 11, dt);
-    const g = Math.max(c.ground(c.s - z), c.ground(c.s) - 0.4);
-    const wy = clamp(Math.min(g + h + c.y * 0.42 - c.slide * Math.min(0.62, h * 0.3), g + c.limitY), room.floor, Math.max(room.floor, room.roof));
-    this.y = fresh ? wy : damp(this.y, wy, 16, dt);
-    const ly = c.ground(c.s + a.lz) + a.ly + c.y * 0.5 - c.slide * 0.3;
-    this.lookY = fresh ? ly : damp(this.lookY, ly, 14, dt);
+    const lx = c.x * lerp(follow, 1, 0.35);
     if (fresh) {
+      this.across.set(wx);
+      this.look.set(lx);
       this.roll.set(0);
       this.dip.set(0);
+      this.jolt = 0;
     }
+    // whatever is in its way pushes it aside, though never all at once
+    const { across } = this;
+    const to = across.update(wx, dt);
+    const push = clamp(clamp(to, room.lo, room.hi) - to, -PUSH * dt, PUSH * dt);
+    if (push * across.v < 0) across.v = 0;
+    this.x = across.x = to + push;
+    this.herX = fresh ? c.x : damp(this.herX, c.x, 14, dt);
+    // the faster, the wider it looks; and if she is stopped, she will soon be that fast again
+    this.hurry = fresh ? c.rush : damp(this.hurry, c.rush, c.rush > this.hurry ? 4 : 1, c.dt);
 
     const calm = this.juice.calm ? 0.25 : 1;
-    const j = this.juice.trauma * this.juice.trauma;
+    const j = (this.jolt = damp(this.jolt, this.juice.trauma * this.juice.trauma, 20, dt));
     const n = (k: number, f: number) => Math.sin(this.time * f + k * 5.1) * 0.6 + Math.sin(this.time * f * 2.17 + k * 9.7) * 0.4;
     // running is never smooth: a little handheld on top of everything
-    const hand = (0.012 + 0.02 * c.rush) * calm;
+    const hand = (0.012 + 0.02 * this.hurry) * calm;
     const dip = this.dip.update(0, dt);
-    this.cam.position.set(this.x + n(1, 41) * j * 0.32 + n(4, 9) * hand, this.y + dip * 0.1 + n(2, 47) * j * 0.26 + n(5, 12) * hand, -c.s + z);
-    _t.set(this.lookX + n(6, 7) * hand * 3, this.lookY + dip * 0.22, -c.s - a.lz);
+    // a bump sways it more than it rattles it: there is something to look out for straight afterwards
+    this.cam.position.set(this.x + n(1, 25) * j * 0.16 + n(4, 9) * hand, up + dip * 0.1 + n(2, 28) * j * 0.1 + n(5, 12) * hand, -at);
+    _t.set(this.look.update(lx, dt) + n(6, 7) * hand * 3, v.at + dip * 0.22, -at - back - v.ahead);
     this.cam.up.set(0, 1, 0);
     this.cam.lookAt(_t);
-    const roll = this.roll.update(-c.vx * 0.0135 * calm, dt) + a.roll * calm + n(3, 37) * j * 0.075;
-    this.cam.rotateZ(roll);
-    const f = a.fov + c.rush * 15 * lerp(1, 0.5, tall) + this.fov.update(0, dt) + tall * 17;
+    this.cam.rotateZ(this.roll.update(-c.vx * 0.005 * calm, dt) + n(3, 22) * j * 0.05);
+    const f = v.fov + this.hurry * 15 * lerp(1, 0.5, tall) + tall * 17;
     this.setFov(clamp(f, 30, 116));
+  }
+
+  /**
+   * How a leg begins: in front of her, and then once round to where `chase` has just put it, in one go and with her in
+   * the picture all the way. `t` is how long ago that was, and `y` how far off the ground she is. False once it is
+   * looking where she is going.
+   */
+  arrive(t: number, o: Opening, y: number, s: number): boolean {
+    const k = (t - o.hold) / o.swing;
+    const e = smooth(0, 1, k);
+    const rise = smooth(o.rise, o.rise + 0.7, k);
+    if (e >= 1 && rise >= 1) return false;
+    const { cam, herX: x } = this;
+    const z = -s - HEAD.on;
+    const [dx, dz] = [cam.position.x - x, cam.position.z - z];
+    const turn = lerp(o.turn, Math.atan2(dx, dz), e);
+    // upright her face has to fit in between the clock and the name of the place, which is further down the page
+    const off = lerp(this.upright ? o.off * 1.25 : o.off, Math.hypot(dx, dz), e * e);
+    _q.copy(cam.quaternion);
+    cam.position.set(x + Math.sin(turn) * off, lerp(o.up + y * (1 - e), cam.position.y, rise), z + Math.cos(turn) * off);
+    cam.near = 0.05;
+    cam.lookAt(_t.set(x, HEAD.up + y + (this.upright ? -0.07 : o.over) * (1 - e), z));
+    cam.rotateZ(o.lean * (1 - e));
+    // the nearer it is to being behind her, the more it looks where she is going rather than at her
+    cam.quaternion.slerp(_q, smooth(0.7, 1, e));
+    this.setFov(lerp(o.fov, cam.fov, e));
+    return Math.abs(turn) > 0.6;
   }
 
   /** For staged shots: place the camera by hand, with shake still applied. `up` is for looking straight down: which way the head of the page points. */
@@ -247,6 +312,12 @@ export class Rig {
     this.cam.lookAt(look);
     this.cam.rotateZ(roll + n(3, 37) * j * 0.05);
     this.setFov(this.staged(fov));
+  }
+
+  /** For going on from how it looked before, rather than cutting away: `k` of the way from that to what has just been set up. */
+  ease(k: number, from: THREE.Quaternion, fov: number) {
+    this.cam.quaternion.slerp(from, 1 - k);
+    this.setFov(lerp(fov, this.cam.fov, k));
   }
 
   /** Upright there is so little room to either side that a staged shot needs a wider lens. */

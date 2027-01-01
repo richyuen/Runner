@@ -1,6 +1,7 @@
 // Checks that the camera never ends up inside anything, that she is never out of sight for long, and never off the page.
 // The stretches seen from the side are looked at on three shapes of page, and there it also says how long she has from
-// something coming onto the page until she gets to it.
+// something coming onto the page until she gets to it. Where there are lanes it checks that the view never jumps, from
+// the first moment until well after time has run out, and never runs up to her, with plenty of bumps along the way.
 //   node tools/playtest/camera.mjs [days] [seeds]
 import { launch, open } from './browser.mjs';
 
@@ -8,8 +9,13 @@ const [days = '4', seeds = '4'] = process.argv.slice(2);
 const ZONES = ['street', 'bike', 'bus', 'station', 'train', 'office'];
 const SIDE = ['street', 'station', 'office'];
 const PAGES = [[320, 180], [201, 327], [422, 170]];
+// what counts as a jump: this much faster or slower than the frame before, in metres (apart from what time slowing down
+// does to everything), degrees and degrees of zoom; or that much bigger or smaller than she was a tenth of a second ago
+const JUMP = [0.25, 2, 2, 0.12];
 const jobs = ZONES.flatMap((zone) => Array.from({ length: +days }, (_, d) => Array.from({ length: +seeds }, (_, s) => ({ zone, day: d + 1, seed: s * 13 + 3, size: PAGES[SIDE.includes(zone) ? (s + d) % 3 : 0] }))).flat());
+const rough = ZONES.filter((z) => !SIDE.includes(z)).flatMap((zone) => Array.from({ length: +days }, (_, d) => Array.from({ length: +seeds }, (_, s) => ({ zone, day: d + 1, seed: s * 17 + 5, size: PAGES[(s + d) % 3] }))).flat());
 const out = {};
+const steady = {};
 const go = async (p, size, k, n) => {
   await open(p, 'http://localhost:5180/?manual&auto');
   const mine = jobs.filter((j) => j.size === size).filter((_, i) => i % n === k);
@@ -78,6 +84,52 @@ const go = async (p, size, k, n) => {
     o.frames += r.frames; o.inside += r.inside; o.hidden += r.hidden; o.worst = Math.max(o.worst, r.worst);
     for (const [k, n] of Object.entries(r.by)) o.by[k] = (o.by[k] ?? 0) + n;
   }
+  const bumpy = rough.filter((j) => j.size === size).filter((_, i) => i % n === k);
+  for (let j; (j = bumpy.shift()); ) {
+    const r = await p.evaluate(({ zone, day, seed, JUMP }) => {
+      const g = window.__game;
+      let roll = seed * 7919 + day;
+      const random = Math.random;
+      Math.random = () => (roll = (roll * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+      g.seed = seed;
+      g.warp(zone, day, false);
+      g.update(1 / 60);
+      g.bot.slip = 0.3;
+      const { cam } = g.rig;
+      const r = { frames: 0, hits: 0, jumps: 0, most: [0, 0, 0, 0], low: 99, high: 0, when: [] };
+      const at = [], turn = cam.quaternion.clone(), way = [], zoom = [], big = [];
+      for (let i = 0, late = 0; i < 60 * 60 && late < 150; i++) {
+        // the words that come down on the page then are meant to shake it
+        if (g.state === 'late') g.juice.trauma = late++ && 0;
+        else g.left = g.player.s > g.level.length * 0.7 ? 0.001 : 59;
+        const before = g.gdt;
+        g.update(1 / 60);
+        if (g.zone.id !== zone || g.player.s >= g.level.length) break;
+        at.unshift(cam.position.clone());
+        const q = turn.clone().invert().multiply(cam.quaternion);
+        way.unshift(at[0].clone().set(q.x, q.y, q.z).multiplyScalar((q.w < 0 ? -2 : 2) * 57.3));
+        turn.copy(cam.quaternion);
+        zoom.unshift(cam.fov);
+        const on = !g.leading && !late && g.intro > 2;
+        if (on) big.unshift(1 / (Math.tan(cam.fov / 114.6) * -at[0].clone().set(g.rig.herX, 1, -g.player.s).applyMatrix4(cam.matrixWorldInverse).z));
+        if (at.length < 4) continue;
+        const step = at[0].clone().addScaledVector(at[1], -2).add(at[2]);
+        step.z = Math.max(0, Math.abs(step.z) - Math.abs((g.gdt - before) * Math.max(Math.abs(g.rig.pace), Math.abs(g.player.speed))));
+        const by = [step.length(), way[0].distanceTo(way[1]), Math.abs(zoom[0] - 2 * zoom[1] + zoom[2]), on && big.length > 6 ? Math.abs(big[0] / big[6] - 1) : 0];
+        r.frames++;
+        by.forEach((v, n) => (r.most[n] = Math.max(r.most[n], v)));
+        if (by.some((v, n) => v > JUMP[n])) { r.jumps++; if (r.when.length < 2) r.when.push(`day ${day} seed ${seed} ${i}${late ? ' late' : ''}: ${by.map((v) => v.toFixed(2))}`); }
+        if (on) { r.low = Math.min(r.low, cam.position.y); r.high = Math.max(r.high, cam.position.y); }
+      }
+      r.hits = g.hits;
+      g.bot.slip = 0;
+      Math.random = random;
+      return r;
+    }, { ...j, JUMP });
+    const o = (steady[j.zone] ??= { frames: 0, hits: 0, jumps: 0, most: [0, 0, 0, 0], low: 99, high: 0, when: [] });
+    o.frames += r.frames; o.hits += r.hits; o.jumps += r.jumps; o.low = Math.min(o.low, r.low); o.high = Math.max(o.high, r.high); o.when.push(...r.when);
+    r.most.forEach((v, n) => (o.most[n] = Math.max(o.most[n], v)));
+  }
 };
 // a tab in the background does not notice its page changing shape, so each shape has a browser to itself
 const errors = [];
@@ -91,5 +143,7 @@ await Promise.all(PAGES.flatMap((size, i) => Array.from({ length: i ? 1 : 3 }, (
   }
 }));
 console.table(Object.fromEntries(ZONES.map((z) => [z, { frames: out[z].frames, 'inside %': +((100 * out[z].inside) / out[z].frames).toFixed(2), 'hidden %': +((100 * out[z].hidden) / out[z].frames).toFixed(2), 'longest hidden s': +out[z].worst.toFixed(2), 'off the page %': +((100 * out[z].off) / out[z].frames).toFixed(2), 'warning s': out[z].notice < 9 ? +out[z].notice.toFixed(2) : '-', what: JSON.stringify(out[z].by).slice(0, 90) }])));
+console.table(Object.fromEntries(Object.entries(steady).map(([z, o]) => [z, { frames: o.frames, bumps: o.hits, jumps: o.jumps, 'biggest m': +o.most[0].toFixed(2), 'biggest °': +o.most[1].toFixed(1), 'biggest zoom °': +o.most[2].toFixed(1), 'her size %': +(100 * o.most[3]).toFixed(1), 'height m': `${o.low.toFixed(2)} to ${o.high.toFixed(2)}` }])));
+for (const [z, o] of Object.entries(steady)) if (o.jumps) console.log('JUMPS', z, o.when.slice(0, 4).join(' | '));
 const seen = [...new Set(errors)].filter((e) => !/404/.test(e));
 if (seen.length) console.log('ERRORS', seen.slice(0, 5));

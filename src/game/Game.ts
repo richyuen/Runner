@@ -16,12 +16,12 @@ import { Sky } from '../world/Weather';
 import { Bot } from './Bot';
 import { contact } from './collide';
 import { BESIDE, Cuts } from './cuts';
-import { cost, ease, legBonus, lift } from './days';
+import { cost, legBonus } from './days';
 import { Juice } from './Juice';
 import { ASIDE } from './kinds';
 import { drift, type Level, type Obstacle } from './Level';
 import { Player } from './Player';
-import { type Angle, angle, Rig, type Room } from './Rig';
+import { Rig, type Room } from './Rig';
 import { layout, terrain, topOf } from './side';
 import { layOut, ORDER, speedOf, type Zone, type ZoneId, ZONES } from './zones';
 
@@ -122,11 +122,6 @@ export class Game {
   private tickHead = 0;
   private inv = 0;
   private flings: Fling[] = [];
-  private angles: Angle[] = [];
-  private angleI = 0;
-  /** Beats since the zone began, and the one the camera may next cut on. */
-  private beat = 0;
-  private cutAt = 0;
   private second = 0;
   private combo = 0;
   private comboT = 0;
@@ -136,7 +131,9 @@ export class Game {
   private walkT = 0;
   readonly bot = new Bot();
   private intro = 0;
-  /** A run-in shot is on, possibly looking back the way she came. */
+  /** How much of its way round her the camera leaves out, in seconds: as the days go by there is less and less time for it. */
+  private early = 0;
+  /** The camera is not looking where she is going yet. */
   private leading = false;
   private wind = new THREE.Vector3();
   private vel = new THREE.Vector3();
@@ -207,7 +204,7 @@ export class Game {
     this.hud.paused(on);
     this.audio.pause(on);
     // ease back in: nobody can pick up a run like this from a standing start
-    if (!on && this.state === 'run') this.juice.slowmo(0.12, 0.35, 3);
+    if (!on && this.state === 'run') this.juice.slowmo(0.12, 0.35, 3, true);
   }
 
   /** Put the player's preferences into effect. */
@@ -423,19 +420,19 @@ export class Game {
     this.flings.length = 0;
     this.bits.clear();
     this.inv = 0.4;
-    // from down by her heels there is no seeing what comes next: not on the first day
-    this.angles = this.day > 1 ? z.angles : z.angles.filter((a) => a.y > 1.4);
-    this.angleI = 0;
-    this.cutAt = 12;
-    this.beat = 0;
     this.intro = 0;
+    // it has to be there by the time she is half-way to the first thing in her way
+    this.early = z.opening ? Math.max(0, z.opening.hold + z.opening.swing - this.level.path[0]!.s / speed / 2) : 0;
     this.lastStep = 0;
     U.uSway.value.set(0, 0, 0.01);
     U.uBend.value.set(0, 0, 8, 0);
     this.bike.root.visible = id === 'bike';
+    this.hero.root.visible = this.hero.scarf.mesh.visible = true;
+    this.hero.root.rotation.set(0, 0, 0);
+    this.hero.body.rotation.set(0, 0, 0);
     this.hero.play(id === 'bike' ? 'bike' : 'run', 60, true);
     this.hero.snap();
-    this.rig.cut(this.angles[0] ?? angle());
+    this.rig.cut();
   }
 
   /** From the side: only what is on the page, or about to throw its shadow on it. */
@@ -478,7 +475,7 @@ export class Game {
       this.rush -= dt;
       // it wears off, but never right in front of something
       if (this.rush <= 0) this.inv = Math.max(this.inv, 0.5);
-      if (Math.random() < dt * 40) this.bits.spark(p.x, p.y + z.ground(p.s) + 0.9, -p.s + 0.3, 1, p.speed * 0.4, 1.2);
+      if (Math.random() < dt * 40) this.bits.spark(p.x, this.hop + z.ground(p.s) + 0.9, -p.s + 0.3, 1, p.speed * 0.4, 1.2);
     }
     p.update(dt, this.rush > 0 ? 1.32 : 1);
     this.dist += p.s - p.prevS;
@@ -645,7 +642,10 @@ export class Game {
       lost = cost('crash', this.day);
       p.trip(0.12);
       p.speed = -4.5;
-      p.s = Math.min(p.s, o.s - o.kind.l - 0.25);
+      // where there are lanes it is what she ran into that gives way: if she did, the whole page would jump
+      const into = p.s - (o.s - o.kind.l - 0.25);
+      if (this.zone.side) p.s -= Math.max(0, into);
+      else this.shove(o, into);
       if (w === 'ride') {
         // there is no way round it: she picks herself up and climbs over
         o.hit = false;
@@ -718,6 +718,16 @@ export class Game {
     this.scoreV += 80 * this.mult;
     this.flow += 1;
     this.hud.pop('Smash', 'good');
+  }
+
+  /** Further along the road by so much. */
+  private shove(o: Obstacle, by: number) {
+    if (by <= 0) return;
+    o.s += by;
+    for (const q of o.props) {
+      q.s += by;
+      q.track.write(q);
+    }
   }
 
   private squash(o: Obstacle, sy = 0.86) {
@@ -856,7 +866,7 @@ export class Game {
     const x = (p.lane - 1) * p.spacing;
     const speed = Math.max(8, p.speed);
     // gone for a blink after a sidestep: if it is still there afterwards, one was not enough
-    const o = this.day > 1 || this.auto || this.intro < 0.7 || !p.grounded || p.sinceLane < 0.12 ? undefined : this.level.obstacles.find((q) => !q.hit && q.s + q.kind.l > p.s && Math.abs(q.x - x) < q.kind.w + 0.2);
+    const o = this.day > 1 || this.auto || this.leading || !p.grounded || p.sinceLane < 0.12 ? undefined : this.level.obstacles.find((q) => !q.hit && q.s + q.kind.l > p.s && Math.abs(q.x - x) < q.kind.w + 0.2);
     // seconds until she gets to it
     const near = o ? (o.s - o.kind.l - p.s) / speed : 9;
     if (!o || near > 1.7 || near < Math.max(this.rush, this.inv)) return this.hud.hint(null);
@@ -896,6 +906,12 @@ export class Game {
 
   // ---------------------------------------------------------------- how she moves
 
+  /** How far off the ground she is drawn: under a roof a leap is more of a swing from a strap. */
+  get hop() {
+    const { y, jumpH } = this.player;
+    return y * Math.min(1, (this.zone.headroom ?? jumpH) / jumpH);
+  }
+
   private pose(dt: number) {
     const p = this.player;
     const h = this.hero;
@@ -904,7 +920,7 @@ export class Game {
     const slope = (this.zone.ground(p.s + 0.5) - this.zone.ground(p.s - 0.5)) * 0.35;
     // what stands a little behind her way is easier to stay on top of from a little further in
     this.inset = damp(this.inset, this.zone.side && this.level.obstacles.some((o) => o.kind.aside && Math.abs(o.s - p.s) < o.kind.l && p.y > o.kind.y1 - 0.5) ? -ASIDE + 0.5 : 0, 12, dt);
-    h.root.position.set(p.x + this.inset, g + p.y, -p.s);
+    h.root.position.set(p.x + this.inset, g + this.hop, -p.s);
     let clip: ClipName = riding ? 'bike' : 'run';
     if (riding) {
       h.rate = 0.75 + p.speed * 0.022;
@@ -958,15 +974,15 @@ export class Game {
   /** How far to the side of her way she is drawn. */
   private inset = 0;
 
-  private gap: Room = { lo: 0, hi: 0, soonLo: 0, soonHi: 0, floor: 0, roof: 0 };
+  private gap: Room = { lo: 0, hi: 0, soonLo: 0, soonHi: 0 };
   /**
-   * The camera goes over low things, under hanging things and round tall things, never through them. It trails
-   * her, so it is still passing whatever she has just left behind.
+   * The camera goes round whatever is too tall for it to go over, and never through it. It trails her, so it is still
+   * passing what she has just left behind.
    */
   private room = (s: number, y: number): Room => {
     const r = this.gap;
-    r.lo = r.soonLo = r.floor = -99;
-    r.hi = r.soonHi = r.roof = 99;
+    r.lo = r.soonLo = -99;
+    r.hi = r.soonHi = 99;
     const x = this.rig.cam.position.x;
     const soon = Math.max(5, this.player.speed * 0.3);
     const obs = this.level.obstacles;
@@ -975,24 +991,20 @@ export class Game {
       const k = o.kind;
       if (o.s - k.l > s + 40) break;
       if ((o.hit && k.l < 1.1) || s > o.s + k.l + 0.3 || s < o.s - k.l - soon) continue;
-      const g = this.zone.ground(o.s);
-      const inWay = k.span === 'full' || Math.abs(x - o.x) < k.w + BERTH;
-      if (k.way === 'slide') {
-        if (inWay && y < g + k.y1 + 0.15) r.roof = Math.min(r.roof, g + k.y0 - 0.2);
-      } else if (k.y1 < 1.6) {
-        if (inWay) r.floor = Math.max(r.floor, g + k.y1 + 0.25);
-      } else if (y < g + k.y1 + 0.15) {
-        // keep to whichever side it is already on, or to hers if it has yet to choose
-        const now = s > o.s - k.l - 0.3;
-        const right = (now ? x : this.player.x) > o.x;
-        const edge = o.x + (right ? 1 : -1) * (k.w + BERTH);
-        if (right) {
-          r.soonLo = Math.max(r.soonLo, edge);
-          if (now) r.lo = Math.max(r.lo, edge);
-        } else {
-          r.soonHi = Math.min(r.soonHi, edge);
-          if (now) r.hi = Math.min(r.hi, edge);
-        }
+      if (y > k.y1 + 0.15) continue;
+      // keep to whichever side it is already on, or to hers if it has yet to choose, as soon as she has
+      const now = s > o.s - k.l - 0.3;
+      const on = Math.abs(x - o.x) > k.w;
+      const of = (now && on ? x : this.player.x) - o.x;
+      if (!now && Math.abs(of) < k.w) continue;
+      const side = Math.sign(of) || 1;
+      const edge = o.x + side * (k.w + BERTH);
+      if (side > 0) {
+        r.soonLo = Math.max(r.soonLo, edge);
+        if (now) r.lo = Math.max(r.lo, edge - BERTH + 0.1);
+      } else {
+        r.soonHi = Math.min(r.soonHi, edge);
+        if (now) r.hi = Math.min(r.hi, edge + BERTH - 0.1);
       }
     }
     // hemmed in: split the difference
@@ -1015,23 +1027,9 @@ export class Game {
       this.focus.set(-3, z.ground(p.s + 5), -p.s - 6);
       return;
     }
-    if (!this.juice.calm) {
-      // cuts land on the beat: the band came in with the zone, and both run on real time
-      const beat = Math.floor(this.intro / BEAT);
-      const struck = beat !== this.beat;
-      this.beat = beat;
-      const next = this.level.path.find((q) => q.s > p.s);
-      const clear = !next || (next.s - p.s) / p.speed > 0.42 + 0.4 * ease(this.day);
-      if (struck && beat >= this.cutAt && clear && p.grounded && this.inv < 0.2 && p.s < this.level.length - 40) {
-        this.angleI = (this.angleI + 1) % this.angles.length;
-        this.cutAt = beat + (Math.random() < 0.4 ? 4 : 8) * (this.day > 1 ? 1 : 2);
-        this.rig.cut(this.angles[this.angleI]!);
-        this.juice.whipBy((Math.random() - 0.5) * 0.03, (Math.random() - 0.5) * 0.02);
-      }
-    }
     const rush = clamp((p.speed - 15) / 26) * 0.75 + (this.rush > 0 ? 0.55 : 0);
-    this.leading = this.cuts.lead(z.id, this.intro, real);
-    if (!this.leading) this.rig.chase(dt, { s: p.s, x: p.x, y: p.y, vx: p.vx, slide: p.sliding > 0 ? 1 : 0, rush, ground: z.ground, limitX: z.limitX, limitY: z.limitY, straps: z.straps, lift: z.airy ? lift(this.day) : 0, room: this.room });
+    this.rig.chase(real, { view: z.view!, dt, s: p.s, speed: p.speed, x: p.x, vx: p.vx, rush, limitX: z.limitX, limitY: z.limitY, straps: z.straps, room: this.room });
+    this.leading = !this.juice.calm && this.rig.arrive(this.intro + this.early, z.opening!, this.hop, p.s);
     FX.shutter = 1 / (this.rush > 0 ? 46 : 72);
     this.drift.set(p.vx * 0.5, 0, -p.speed);
     this.focus.set(0, z.ground(p.s + 20), -p.s - (z.outdoors && z.id !== 'bus' && z.id !== 'train' ? 24 : 16));

@@ -10,29 +10,7 @@ import { layout } from './side';
 import { Stagecraft, V } from './stagecraft';
 import type { ZoneId } from './zones';
 
-interface Lead {
-  until: number;
-  /** Relative to the runner; right, up, behind. */
-  pos: [number, number, number];
-  to?: [number, number, number];
-  look: [number, number, number];
-  fov: number;
-  roll?: number;
-  /** Measured from her head instead, for getting right up to her. */
-  close?: boolean;
-}
-
-/** Quick angles over the clear run-in of a zone, before the camera drops in behind her. */
-const LEADS: Partial<Record<ZoneId, Lead[]>> = {
-  bike: [
-    { until: 0.3, pos: [-0.95, 0.42, -1.3], look: [0, 0.42, -0.3], fov: 52, roll: -0.1 },
-    { until: 0.66, pos: [0.9, 0.7, -2.7], to: [0.7, 0.9, -2.1], look: [0, 1.05, 0], fov: 60, roll: 0.1 },
-  ],
-  bus: [{ until: 0.4, pos: [0.27, 0.03, -1.0], to: [0.17, 0.05, -0.66], look: [0.02, 0.1, 0], fov: 44, roll: -0.14, close: true }],
-  train: [{ until: 0.4, pos: [-0.3, 0.02, -1.0], to: [-0.2, 0.04, -0.66], look: [-0.02, 0.1, 0], fov: 44, roll: 0.16, close: true }],
-};
-
-/** Which side of her those leave free, for the zone's name. */
+/** Which side of her a leg begins with nothing on, for its name. */
 export const BESIDE: Record<ZoneId, 'left' | 'right'> = { street: 'right', bike: 'right', bus: 'left', station: 'right', train: 'right', office: 'right' };
 
 /** The smash cuts between zones, each a little film of under two seconds. Any key skips. */
@@ -40,28 +18,6 @@ export class Cuts extends Stagecraft {
   private eye = V();
   /** What comes after the time clock, on the same floor. */
   readonly evening = new Evening(this.g, this.set, this.solid);
-
-  // ---------------------------------------------------------------- run-ins
-
-  /** Overrides the chase camera for the first moments of a zone. */
-  lead(id: ZoneId, t: number, dt: number): boolean {
-    const g = this.g;
-    if (g.juice.calm) return false;
-    const list = LEADS[id];
-    const i = list?.findIndex((l) => t < l.until) ?? -1;
-    if (!list || i < 0) return false;
-    const l = list[i]!;
-    const from = i ? list[i - 1]!.until : 0;
-    const k = clamp((t - from) / (l.until - from));
-    const p = g.player;
-    const o = this.eye.set(p.x, g.zone.ground(p.s), -p.s);
-    if (l.close) g.hero.head.getWorldPosition(o);
-    const a = l.pos;
-    const b = l.to ?? l.pos;
-    const down = l.close ? this.raised * 0.1 : 0;
-    this.cam(dt, o.x + lerp(a[0], b[0], k), o.y + lerp(a[1], b[1], k), o.z + lerp(a[2], b[2], k), o.x + l.look[0], o.y + l.look[1] - down, o.z + l.look[2], l.fov, l.roll ?? 0, l.close ? 0.05 : undefined);
-    return true;
-  }
 
   // ---------------------------------------------------------------- title
 
@@ -450,10 +406,6 @@ export class Cuts extends Stagecraft {
     } else if (id === 'train') yield* this.shut();
     if (id !== 'street') g.sfx('cut');
     this.strike();
-    g.hero.root.visible = g.hero.scarf.mesh.visible = true;
-    g.hero.root.rotation.set(0, 0, 0);
-    g.hero.body.rotation.set(0, 0, 0);
-    g.staged = false;
   }
 
   /** Off the bike and in through the bus doors, seen side-on, in the longest half second of the day. */
@@ -752,10 +704,11 @@ export class Cuts extends Stagecraft {
     h.rate = 0.9;
     const z0 = -p.s;
     const side = !!g.zone.side;
-    const x0 = side ? h.root.position.x : p.x;
     let v = p.speed;
+    const over = side ? 0 : g.rig.glide(0, 0, p.s, v);
+    const x0 = side ? h.root.position.x : p.x;
     let shown = false;
-    const start = g.rig.cam.position.clone();
+    const { position: start, quaternion: facing, fov } = g.rig.cam.clone();
     const wall = g.scatter();
     // time is up, so what was left of it goes; and what hangs over her makes room for the words
     const ticks = g.level.pickups.filter((q) => !q.taken && Math.abs(q.s - p.s) < 40).map(({ prop }) => ({ prop, scale: prop.scale }));
@@ -765,6 +718,10 @@ export class Cuts extends Stagecraft {
     const low = g.zone.limitX < 3;
     const cx = !low ? x0 + 0.9 : x0 < -0.3 ? -0.4 : 0.4;
     const cy = low ? 1.7 : Math.min(g.zone.limitY, 2.05);
+    // from wherever it is by then, round her rather than through her
+    const from = V(start.x - x0, 0, start.z - z0 + over);
+    const turn = Math.atan2(from.x, from.z);
+    const off = from.length();
     for (;;) {
       const dt = yield;
       g.lateFor += dt;
@@ -779,7 +736,7 @@ export class Cuts extends Stagecraft {
       }
       for (const { prop, y } of signs) prop.y = y + 3.4 * easeInOut(clamp((t - 0.1) / 0.8));
       p.y = Math.max(p.terrain?.floor(p.s, p.y + 0.3) ?? 0, p.y - g.gdt * 4);
-      h.root.position.set(x0, g.zone.ground(p.s) + p.y, -p.s);
+      h.root.position.set(x0, g.zone.ground(p.s) + g.hop, -p.s);
       h.body.rotation.x *= Math.exp(-6 * dt);
       h.body.rotation.z = riding ? Math.min(1.2, h.body.rotation.z + dt * 2) : h.body.rotation.z * Math.exp(-6 * dt);
       h.smear.value.multiplyScalar(Math.exp(-5 * dt));
@@ -792,7 +749,13 @@ export class Cuts extends Stagecraft {
       const hy = g.zone.ground(p.s);
       // from the side it stays there, and goes in to where the words and the card leave room for her
       if (side) g.rig.side(dt, { s: p.s, y: p.y, speed: v, rush: 0, ground: g.zone.ground, close: k, near: this.raised ? { off: 5, eye: 0.7, at: 0.5, foot: 0.44 } : { off: 130 / wide, eye: 0.7, at: 0.465 + 0.05 * Math.min(0, g.rig.aspect - 1.78), foot: 0.17 } });
-      else this.cam(dt, lerp(start.x, cx, k), lerp(start.y, hy + cy, k), lerp(start.z - (z0 + p.s), -p.s + 2.6, k), x0, hy + lerp(1.1, 0.35 - 0.41 * this.raised, k), -p.s - lerp(4, 0.2, k), lerp(78, 52, k), -0.1 * k);
+      else {
+        const on = g.rig.glide(dt, g.gdt, p.s, v);
+        const round = lerp(turn, Math.atan2(cx - x0, 2.6), k);
+        const away = lerp(off, Math.hypot(cx - x0, 2.6), k);
+        this.cam(dt, x0 + Math.sin(round) * away, lerp(start.y, hy + cy, k), Math.cos(round) * away - p.s - on, x0, hy + 0.35 - 0.41 * this.raised, -p.s - 0.2, 52, -0.1);
+        g.rig.ease(k, facing, fov);
+      }
       g.drift.set(0, 0, -v * 0.5);
       g.juice.late = smooth(0, 1.2, t) * 0.82;
       if (t > 0.45 && !shown) {

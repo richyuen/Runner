@@ -30,9 +30,6 @@ export const tight = (day: number, prog: number) => clamp((day - 1) * 0.12 + pro
 /** Seconds from one thing to the next. */
 export const gap = (day: number, prog: number) => lerp(0.94, 0.54, tight(day, prog)) * (1 + EASY.apart * ease(day));
 
-/** Metres the camera stands above its usual place, to see over her head what she is running into. */
-export const lift = (day: number) => 0.7 * ease(day);
-
 /** Seconds a mistake costs, on top of the time it takes to pick herself up. */
 const COST = { trip: 1.5, bump: 1, crash: 2.5 };
 export const cost = (what: keyof typeof COST, day: number) => COST[what] * (1 - EASY.cheaper * ease(day));

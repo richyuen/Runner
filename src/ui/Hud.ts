@@ -115,7 +115,7 @@ const TEMPLATE = /* html */ `
 
 <div class="switches">
   <button type="button" data-act="mute"></button>
-  <button type="button" data-act="calm" title="No camera shake, flashes or surprise cuts"></button>
+  <button type="button" data-act="calm" title="A steadier camera, and no flashes"></button>
 </div>
 `;
 

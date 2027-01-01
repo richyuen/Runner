@@ -95,6 +95,11 @@ void main() {
     // a negative hinge means it hangs from its origin rather than growing out of the ground
     float wk = inst.y < -0.5 ? -min(position.y, 0.0) * 7.0 : max(position.y - inst.y, 0.0);
     wp.xz += vec2(sin(uTime * 3.1 + wp.z * 0.4 + position.y * 1.3), cos(uTime * 2.3 + wp.x * 0.7)) * wk * 0.012 * (1.0 + inst.w);
+    #ifndef DEPTH
+      // whatever hangs right in front of the lens is drawn up out of its way
+      vec2 off = abs(M[3].xz - cameraPosition.xz);
+      if (inst.y < -0.5) wp.y = mix(M[3].y, wp.y, max(smoothstep(0.2, 0.34, off.x), smoothstep(1.0, 1.4, off.y)));
+    #endif
   #endif
   #ifdef THIN
     #ifdef DEPTH

@@ -7,11 +7,12 @@ import { clamp, damp, easeIn, easeOut } from '../core/math';
  * so gameplay code only ever has to say how hard something landed.
  */
 export class Juice {
-  /** Reduced motion: no shake, no roll, no flashes, no surprise cuts. */
+  /** Reduced motion: hardly any shake or roll, no flashes, and no sweeping round her. */
   calm = false;
   trauma = 0;
   late = 0;
   private stop = 0;
+  private held = 1;
   private slow = 1;
   private slowT = 0;
   private slowEase = 6;
@@ -30,15 +31,16 @@ export class Juice {
   shake(v: number) {
     this.trauma = clamp(this.trauma + v * (this.calm ? 0.25 : 1), 0, 1.2);
   }
+  /** Time brakes, hard but never all at once, and `t` seconds later it lets go again. */
   hitstop(t: number) {
     this.stop = Math.max(this.stop, t);
   }
-  /** Slow the world to `k` for `t` real seconds. */
-  slowmo(k: number, t: number, ease = 6) {
+  /** Slow the world to `k` for `t` real seconds: `now`, or as quickly as looks smooth. */
+  slowmo(k: number, t: number, ease = 6, now = false) {
     this.slow = k;
     this.slowT = t;
     this.slowEase = ease;
-    this.scale = Math.min(this.scale, k);
+    if (now) this.scale = Math.min(this.scale, k);
   }
   /** Brake to `k` and stay there for as long as this is called every frame. */
   hold(k: number) {
@@ -75,7 +77,7 @@ export class Juice {
 
   reset() {
     this.stop = this.slowT = this.trauma = this.burstV = this.invert = 0;
-    this.scale = 1;
+    this.scale = this.held = 1;
     this.whip.set(0, 0);
   }
 
@@ -84,7 +86,7 @@ export class Juice {
     FX.uBurst.value = this.burstV < 0.004 ? 0 : this.burstV;
     FX.uFlash.value = this.flashV < 0.01 ? 0 : this.flashV;
     FX.uWhip.value.copy(this.whip);
-    FX.uInvert.value = this.invert > 0.5 ? 1 : 0;
+    FX.uInvert.value = this.invert > 0.5 && !this.calm ? 1 : 0;
   }
 
   /** Advances in real time and returns how fast game time should run this frame. */
@@ -113,14 +115,12 @@ export class Juice {
     }
     FX.uLate.value = damp(FX.uLate.value, this.late, 5, dt);
 
-    if (this.stop > 0) {
-      this.stop -= dt;
-      return 0;
-    }
+    this.held = this.stop > 0 ? damp(this.held, 0, 40, dt) : damp(this.held, 1, 25, dt);
+    this.stop -= dt;
     if (this.slowT > 0) {
       this.slowT -= dt;
       this.scale = damp(this.scale, this.slow, 30, dt);
     } else this.scale = damp(this.scale, 1, this.slowEase, dt);
-    return this.scale;
+    return this.scale * this.held;
   }
 }

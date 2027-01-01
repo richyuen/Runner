@@ -4,7 +4,7 @@ It is 8:59:30 and work starts at nine. An endless commute in ink and orange, for
 
 ![Fifteen moments from the game: the title, brushing her teeth, jumping down the stairwell, running over parked cars in the street, a bike, a bus, the station, the train, across the desks in the office, pushing the day's paper up a hill, walking home under houses that lean over to look, a cat with its paw on her cheek, rain, snow, and arriving late](docs/shots.jpg)
 
-The look, the pace and the story come from [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, a cut every other beat and drums at 184 beats a minute on the way to work, and less than half that speed once she is there. No footage, drawings or music from it are used: everything here was made for the game.
+The look, the pace and the story come from [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, quick cuts from one part of the way to the next and drums at 184 beats a minute on the way to work, and less than half that speed once she is there. No footage, drawings or music from it are used: everything here was made for the game.
 
 ## Play
 
@@ -27,7 +27,7 @@ Then open http://localhost:5180.
 | Pause | P or Esc | button, bottom right | |
 | Sound, calm mode | M, C | buttons on the title and pause screens | |
 
-Calm mode takes out the camera shake, the flashes and the surprise cuts. It starts switched on if your system asks for reduced motion.
+Calm mode takes out the flashes, most of the camera shake and the sweep round her as a leg begins. It starts switched on if your system asks for reduced motion.
 
 ## How a run works
 
@@ -36,7 +36,7 @@ Calm mode takes out the camera shake, the flashes and the surprise cuts. It star
 - **Coffee** gives you a few seconds of going straight through everything.
 - **Close shaves**, late jumps and bouncing off taxis score extra and build your multiplier, up to x9. Getting hit resets it.
 - **Each day** is six legs: street, bike, bus, station, train, office. Finishing a leg buys time. Every day is faster, gives you less time back, and has its own weather.
-- **The view changes** from leg to leg. On the bike, the bus and the train you are behind her, with three lanes to choose from. The street, the station and the office are seen from the side, as they are in the film, and there the only way is forwards: over things, under them, or along the top. Cars, benches, news-stands, desks and cabinets all bear her weight.
+- **The view changes** from leg to leg. On the bike, the bus and the train you are behind her, with three lanes to choose from. The camera comes round from her face as the leg begins, and from then on it stays at one height and never cuts away, whatever she jumps or ducks. The street, the station and the office are seen from the side, as they are in the film, and there the only way is forwards: over things, under them, or along the top. Cars, benches, news-stands, desks and cabinets all bear her weight.
 - **The first day** is for finding your feet. It runs slower, leaves more room between things, takes less off the clock for a mistake, and says what to do and when. Until a move has worked, the world waits for you to make it. From the second day on there are no hints, and the rest of the help fades bit by bit.
 - **After work** comes the evening: what the day was like, the way home, and who is waiting there. The first time you see all of it, which takes about half a minute. Later evenings are a few scenes long, and never the same two days running. Tap or press space for the next scene, and twice to go straight to the next morning.
 
@@ -89,7 +89,7 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 |---|---|
 | `node tools/playtest/controls.mjs` | whether every key, swipe, button and menu works, and skipping and pausing in the evening |
 | `node tools/playtest/speed.mjs "go&seed=5" 45` | real-time frame rate, and where any hitches are |
-| `node tools/playtest/camera.mjs` | whether the camera ever goes inside something and, from the side, how long you get to see what is coming on a page of any shape |
+| `node tools/playtest/camera.mjs` | whether the camera ever jumps or goes inside something and, from the side, how long you get to see what is coming on a page of any shape |
 | `node tools/playtest/days.mjs 8 10` | how far players of every standard would get, from perfect to fast asleep |
 | `node tools/playtest/hints.mjs` | whether the first day's hints can be trusted: it does what they say and nothing else |
 | `node tools/playtest/film.mjs out.jpg "zone=train&day=3&auto" 2 0.5 12` | a contact sheet of any moment |

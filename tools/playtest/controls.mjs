@@ -75,7 +75,8 @@ const keyboard = session('keyboard', { width: 1280, height: 720 }, async ({ page
   await page.keyboard.press('Space');
   await until('sound starts with the first key', `g.audio.ctx?.state === 'running'`, 2000);
   await get(`(() => { const a = (window.__ear = g.audio.ctx.createAnalyser()); a.fftSize = 2048; g.audio.master.connect(a); window.__loud = 0; setInterval(() => { const b = new Float32Array(2048); a.getFloatTimeDomainData(b); window.__loud = Math.sqrt(b.reduce((s, x) => s + x * x, 0) / 2048); }, 25); return true; })()`);
-  check('there is an echo', await get('!!g.audio.echo.buffer'));
+  // it is worked out on the side, which takes as long as the computer is busy with other things
+  await until('there is an echo', '!!g.audio.echo.buffer', 10000);
   await until('space starts the morning', `g.state === 'cut'`);
   await wait(250);
   for (let i = 0; i < 12 && (await get('g.state')) === 'cut'; i++) { await page.keyboard.press('Space'); await wait(120); }
@@ -299,7 +300,7 @@ const after = (name, opts, hand) => session(name, opts, async (it) => {
     for (let i = 0; i < 9 && (await get('g.day')) !== 2; i++) { await wait(60); await get('(g.skip = true, g.cuts.evening.tapped = -9, g.day)'); }
     const seen = await on();
     check(`evening ${n + 1} is short, and ends with the light going out`, seen.split(' ').length <= 5 && seen.endsWith('sleep'), seen);
-    await get('(g.day = 0, true)');
+    await get('(g.day = 1, true)');
   }
   // on a slow line none of it may be there yet
   await get(`(window.__on.length = 0, g.day = 1, g.evenings = 0, g.assets.has = () => false, g.script = (function* () { yield* g.evening(); yield* g.commute(0, 2); })(), true)`);
