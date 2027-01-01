@@ -5,6 +5,8 @@ import { CAST_LAYER } from '../render/Pipeline';
 import { TAU } from '../core/math';
 
 const WHEEL_R = 0.38;
+/** Where the back wheel meets the ground. */
+const HEEL = 0.52;
 
 /** Somebody's blue bicycle, borrowed. Drawn with the runner so the smear pass keeps it crisp. */
 export class Bike {
@@ -38,6 +40,12 @@ export class Bike {
     this.crank = part('hbike_crank', this.root);
     this.crank.position.set(0, 0.3, -0.02);
     this.root.visible = false;
+  }
+
+  /** Up on its back wheel, and over to her side of it: radians. */
+  rear(up: number, over: number) {
+    this.root.rotation.set(up, 0, -over);
+    this.root.position.set(0, HEEL * Math.sin(up), HEEL * (1 - Math.cos(up)));
   }
 
   /** `pedal` is the position in the pedalling clip, 0..1 */

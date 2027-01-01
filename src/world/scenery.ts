@@ -11,7 +11,7 @@ const HALF = Math.PI / 2;
 export const who = (rng: Rng, sway = 1, dark = 0): [number, number, number, number] => [rng.next() * 0.99, sway, rng.range(0, 0.15) + dark, 0];
 
 /** The estate: walk-ups either side, bare trees, cables, and everyone's bicycle. */
-export function streetScenery(st: Stage, rng: Rng, len: number, o: { ground?: boolean; back?: number; ahead?: number } = {}) {
+export function streetScenery(st: Stage, rng: Rng, len: number, o: { back?: number; ahead?: number; /** From here to there nothing stands on the pavement to her right. */ bare?: readonly [number, number] } = {}) {
   const end = len + (o.ahead ?? 200);
   const start = -(o.back ?? 91);
   for (let s = start; s < end; s += 14) st.place(rng.chance(0.5) ? 'ground_a' : 'ground_b', s, 0, { ry: rng.chance(0.5) ? Math.PI : 0 }, 'ground');
@@ -34,6 +34,7 @@ export function streetScenery(st: Stage, rng: Rng, len: number, o: { ground?: bo
     // kerbside
     let k = start + 7 + (side > 0 ? 0 : 4);
     while (k < end) {
+      if (side > 0 && o.bare && k > o.bare[0] && k < o.bare[1]) k = o.bare[1];
       const kind = rng.weighted([['tree', 5], ['bikes', 3], ['pole', 2], ['folk', 2.6], ['bins', 1], ['rack', 1], ['shelter', 0.7]] as const);
       if (kind === 'tree') st.place(rng.chance(0.5) ? 'tree_a' : 'tree_b', k, side * 4.75, { ry: rng.range(0, 6.28), scale: rng.range(0.9, 1.2), inst: [rng.next() * 0.99, 1.6, 0, 0] }, 'wind');
       else if (kind === 'bikes') {

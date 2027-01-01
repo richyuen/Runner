@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Bike } from '../actors/Bike';
 import type { Cat } from '../actors/Cat';
+import type { Hand } from '../actors/Hand';
 import { type ClipName, Hero } from '../actors/Hero';
 import { BEAT } from '../audio/score';
 import type { Sfx, Sound } from '../audio/Sound';
@@ -114,6 +115,10 @@ export class Game {
   weather: Weather = 'clear';
   /** Set by any key during a cut-scene. */
   skip = false;
+  /** Seconds for which it is not: a jump that comes a moment too late is not a wish to see less. */
+  deaf = 0;
+  /** What came before has laid out this leg already, and runs on into it without a cut. */
+  ready = false;
   /** Follows the known-good route; for testing and demos. */
   auto = false;
   /** Game-time step for this frame, after slow motion. */
@@ -135,7 +140,8 @@ export class Game {
   private lastStep = 0;
   private walkT = 0;
   readonly bot = new Bot();
-  private intro = 0;
+  /** For how long she has been on this leg, in seconds. */
+  intro = 0;
   /** How much of its way round her the camera leaves out, in seconds: as the days go by there is less and less time for it. */
   private early = 0;
   /** The camera is not looking where she is going yet. */
@@ -150,12 +156,14 @@ export class Game {
   fresh = false;
   /** The zone's own bus or train, for cuts that need to put another in its place. */
   vehicles: Placed[] = [];
+  /** And whatever hers is pulled out from among. */
+  parked: Placed[] = [];
   /** What she is doing instead of whatever her feet are doing. */
   gesture: ClipName | null = null;
   /** Seeds every day. Fixed for tests, random for play. */
   seed = (Math.random() * 1e9) | 0;
 
-  constructor(readonly assets: Assets, rig: ConstructorParameters<typeof Hero>[0], readonly pipe: Pipeline, readonly hud: Hud, readonly audio: Sound, private input: Input) {
+  constructor(readonly assets: Assets, rig: ConstructorParameters<typeof Hero>[0], readonly hand: Hand, readonly pipe: Pipeline, readonly hud: Hud, readonly audio: Sound, private input: Input) {
     this.hero = new Hero(rig, { plain: assets.get('face'), brush: assets.get('face_brush'), bare: assets.get('bare') });
     this.bike = new Bike(assets);
     this.hero.body.add(this.bike.root);
@@ -191,7 +199,7 @@ export class Game {
       if (a === 'start' || a === 'up') this.setPaused(false);
       return;
     }
-    if (this.state === 'cut') this.skip = true;
+    if (this.state === 'cut' && this.deaf <= 0) this.skip = true;
     if (this.state === 'title' && (a === 'start' || a === 'up')) this.begin();
     else if (this.state === 'late' && this.lateFor > 0.7 && (a === 'start' || a === 'up')) this.begin();
     if (this.state !== 'run' || this.gesture) return;
@@ -310,13 +318,30 @@ export class Game {
         yield* this.cuts.morning();
       }
       for (const id of ORDER.slice(from)) {
-        yield* this.cuts.before(id);
+        yield* this.link(id);
         if (!(yield* this.play(id))) return;
       }
       yield* this.cuts.punch();
       yield* this.evening();
     }
   }
+
+  /** From one leg to the next. Meanwhile the clock goes back by as much as she has been given. */
+  private *link(id: ZoneId): Script {
+    const { was } = this;
+    const cut = this.cuts.before(id);
+    let t = 0;
+    if (id !== 'street') this.deaf = 0.35;
+    for (let on = cut.next(0); !on.done; ) {
+      const dt = yield;
+      t += dt;
+      if (was !== this.left && id !== 'street') this.hud.clock(lerp(was, this.left, easeInOut(clamp((t - 0.35) / 0.45))), false);
+      on = cut.next(dt);
+    }
+    this.was = this.left;
+  }
+  /** What was left at the end of the last leg, before she was given any more. */
+  private was = START;
 
   /** Run one zone. Returns false if the clock beat her. */
   *play(id: ZoneId): Generator<void, boolean, number> {
@@ -336,6 +361,7 @@ export class Game {
         return false;
       }
     }
+    this.was = this.left;
     if (id !== 'office') {
       const bonus = legBonus(this.day, this.left);
       this.addTime(bonus);
@@ -348,9 +374,13 @@ export class Game {
     applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name], /^(street|bike)/.test(name));
   }
 
-  /** Cut to a zone. */
+  /** Cut to a zone, or carry on into one that has been laid out already. */
   enter(id: ZoneId) {
-    this.build(id);
+    if (!this.ready) this.build(id);
+    this.ready = false;
+    this.state = 'run';
+    this.staged = false;
+    this.fresh = true;
     const z = this.zone;
     this.hud.side(!!z.side);
     this.hud.slam(z.glyph, z.word, BESIDE[id]);
@@ -391,19 +421,35 @@ export class Game {
     this.cuts.evening.warm();
     this.draw();
     yield;
+    // long enough to have been on the page once
+    this.hud.rehearse(true);
+    for (let i = 0; i < 3; i++) yield;
+    this.hud.rehearse(false);
     this.weather = live;
     this.day = 1;
     this.seed ^= 1;
     this.juice.reset();
   }
 
+  /** What the leg that has just been laid out is going to look like `t` seconds in, with her where she starts. Before it has begun, `t` is negative. */
+  opening(t = 0) {
+    this.intro = t;
+    this.camera(0, 0);
+    this.intro = 0;
+    const { position, quaternion, fov } = this.rig.cam;
+    const shot = { at: position.clone(), way: quaternion.clone(), fov };
+    this.rig.cut();
+    return shot;
+  }
+
   /** Lay out a zone and drop her at the start of it. */
-  private build(id: ZoneId) {
+  build(id: ZoneId) {
     const z = (this.zone = ZONES[id]);
     this.state = 'run';
     this.staged = false;
     this.fresh = true;
     this.vehicles = [];
+    this.parked = [];
     this.gesture = null;
     FX.span = SUN_SPAN;
     const speed = speedOf(z, this.day, this.rig.aspect);
@@ -433,6 +479,7 @@ export class Game {
     U.uSway.value.set(0, 0, 0.01);
     U.uBend.value.set(0, 0, 8, 0);
     this.bike.root.visible = id === 'bike';
+    this.bike.rear(0, 0);
     this.hero.root.visible = this.hero.scarf.mesh.visible = true;
     this.hero.root.rotation.set(0, 0, 0);
     this.hero.body.rotation.set(0, 0, 0);
@@ -1061,6 +1108,7 @@ export class Game {
     const k = this.juice.update(real);
     this.gdt = real * k;
     U.uTime.value += real;
+    this.deaf -= real;
     const b = Math.floor(U.uTime.value * 9);
     U.uBoil.value.set((b * 0.377) % 1, (b * 0.713) % 1);
     this.advance(real);

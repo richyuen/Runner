@@ -1,19 +1,32 @@
 import * as THREE from 'three';
 import { BEAT } from '../audio/score';
+import { Hand } from '../actors/Hand';
 import { clamp, easeIn, easeInOut, easeOut, lerp, Rng, smooth, TAU } from '../core/math';
 import { CAST_LAYER, FX } from '../render/Pipeline';
 import { U } from '../render/uniforms';
-import { TITLE, titleScenery } from '../world/scenery';
+import { SITTING, TITLE, titleScenery } from '../world/scenery';
 import { Evening } from './evening';
 import type { Script } from './Game';
 import { layout } from './side';
 import { Stagecraft, V } from './stagecraft';
-import type { ZoneId } from './zones';
+import { MOUNT, type ZoneId } from './zones';
 
 /** Which side of her a leg begins with nothing on, for its name. */
 export const BESIDE: Record<ZoneId, 'left' | 'right'> = { street: 'right', bike: 'right', bus: 'left', station: 'right', train: 'right', office: 'right' };
 
-/** The smash cuts between zones, each a little film of under two seconds. Any key skips. */
+/** Seconds it takes her to get a bicycle out from among the others and herself on to it, and when it begins to roll. The same as in tools/blender/runner.py. */
+const MOUNTING = 3 * BEAT;
+const PULL = 0.12;
+/** What it is doing by then: how far its front is off the ground, and how far it leans over to her side, in radians. */
+const reared = (t: number): [number, number] => [
+  0.62 * Math.sin(Math.PI * smooth(0, 0.36, t)) ** 1.2,
+  0.5 * (1 - smooth(0, 0.22, t)) - 0.1 * Math.sin(Math.PI * smooth(0.22, 0.74, t)) + 0.07 * Math.sin(Math.PI * smooth(0.7, 0.978, t)),
+];
+
+/** What happens between one leg and the next, each a little film of a few seconds at the most. Any key skips. */
+/** How she holds her card, as her hand sees it. */
+const HELD = new THREE.Matrix4().makeTranslation(0, 0.15, 0);
+
 export class Cuts extends Stagecraft {
   private eye = V();
   /** What comes after the time clock, on the same floor. */
@@ -391,21 +404,296 @@ export class Cuts extends Stagecraft {
 
   // ---------------------------------------------------------------- between zones
 
+  /** What gets her from one leg to the next. The first time it is told in full, and after that there is less time for it. */
   *before(id: ZoneId): Script {
     const g = this.g;
-    if (id === 'bus') yield* this.leap();
-    else if (id === 'office') {
-      yield* this.crowd();
-      if (!g.skip) yield* this.climb();
-    } else if (id === 'bike') {
-      g.juice.whipBy(0.06);
-      g.sfx('crank');
-    } else if (id === 'station') {
-      g.juice.flash(0.9, 6);
-      g.sfx('door');
-    } else if (id === 'train') yield* this.shut();
-    if (id !== 'street') g.sfx('cut');
+    const quick = g.day > 1;
+    this.over = 0;
+    if (id === 'bike') yield* this.borrow(quick);
+    else if (id === 'bus') yield* this.leap();
+    else if (id === 'station') {
+      yield* this.halt(quick ? 1.5 : 3, quick ? 4 : 5.5);
+      if (!g.skip) yield* this.under(2.5);
+    } else if (id === 'train') yield* this.shut(quick ? 2 : 3);
+    else if (id === 'office') yield* this.arrive(quick);
+    if (id !== 'street' && !g.ready) g.sfx('cut');
     this.strike();
+  }
+
+  /** The band for the last so many beats before the next leg. */
+  private lead(beats: number) {
+    const g = this.g;
+    g.audio.section('dash', Math.min(6, g.day - 1), 32 - Math.round(beats * 4));
+  }
+
+  /** The bus has gone. There is more than one way to get there, and some of them belong to other people. */
+  private *borrow(quick: boolean): Script {
+    const g = this.g;
+    // on the first day there are nine beats to tell it in, and after that six
+    yield* this.missed(quick ? 2 : 4, quick ? 6 : 8);
+    if (!g.skip) yield* this.grab(quick ? 1.5 : 2);
+    if (!g.skip) yield* this.mount(quick ? 0.5 : 0);
+  }
+
+  /** Flat on her front in the wet, and there it goes. It is still the same street, so there is no cut: the camera goes in to her, and the bus leaves the page. */
+  private *missed(beats: number, music: number): Script {
+    const g = this.g;
+    const p = g.player;
+    const h = g.hero;
+    const [bus] = g.vehicles;
+    g.state = 'cut';
+    g.skip = false;
+    g.staged = true;
+    const x = h.root.position.x;
+    const dur = beats * BEAT;
+    const { wide } = layout(g.rig.aspect);
+    // where there is time for it: a moment with nothing in it but that engine. Otherwise she does not even stop to think
+    const slow = beats > 3;
+    const hush = slow ? BEAT : 0;
+    const from = slow ? 0 : 0.22;
+    const near = this.raised ? { off: 90 / wide, eye: 0.62, at: 0.4, foot: 0.44 } : { off: 120 / wide, eye: 0.62, at: 0.36, foot: 0.2 };
+    let v = p.speed;
+    let away = v * 2.1;
+    let t = 0;
+    let band = false;
+    let rang = false;
+    let off = false;
+    h.play('getup', 30, true);
+    h.rate = 0;
+    g.sfx('slide', 0.9, 0.7);
+    g.sfx('depart');
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const k = clamp(t / dur);
+      if (!band && t >= hush) {
+        band = true;
+        this.lead(music);
+      }
+      g.recoil(dt);
+      v *= Math.exp(-6.5 * g.gdt);
+      p.s += v * g.gdt;
+      g.tumble(g.gdt);
+      if (v > 1.2) g.bits.splash(x, 0, -p.s - 0.7, Math.random() < dt * 60 ? 3 : 0, v * 0.6, 0.7);
+      if (bus) {
+        away += 9 * g.gdt;
+        bus.s += away * g.gdt;
+        if (Math.random() < dt * 40) g.bits.smoke(-1.9, 0.4, -(bus.s - 5.9), 2, 1);
+      }
+      // she watches it go, looks round, and then there is no holding her
+      const pose = lerp(from, 1, k);
+      const go = clamp((pose - 0.8) / 0.2);
+      h.seek(pose);
+      if (pose > 0.5 && !rang) {
+        rang = true;
+        g.sfx('crank', 0.5, 1.06);
+      }
+      if (go > 0 && !off) {
+        off = true;
+        g.sfx('jump', 0.9, 1.1);
+        g.bits.splash(x, 0, -p.s + 0.5, 12, -3, 0.9);
+      }
+      h.root.position.set(x, g.zone.ground(p.s), -p.s - 2.1 * go * go * go);
+      h.body.rotation.x *= Math.exp(-10 * dt);
+      h.smear.value.set(0, 0, Math.max(0.01 * v, 0.5 * go * go));
+      h.update(dt, V(0, 0, Math.max(v, 12 * go)));
+      g.pan(p.s);
+      U.uBend.value.w = -p.s;
+      g.rig.side(dt, { dt: g.gdt, s: p.s, y: p.y, speed: v, rush: 0, ground: g.zone.ground, close: easeInOut(clamp((t - 0.05) / Math.min(0.9, dur * 0.8))), near });
+      g.drift.set(0, 0, -v);
+      g.aim(-3, 0, -p.s - 4);
+    }
+    this.over = t - dur;
+  }
+
+  /** Somebody's. It happens to be the nearest. */
+  private *grab(beats: number): Script {
+    const g = this.g;
+    const { hand } = g;
+    const calm = g.juice.calm;
+    this.stage('street', 2.2);
+    U.uSunDir.value.set(0.5, 0.72, 0.42).normalize();
+    // in the shade of a wall: what light there is falls on her hand
+    U.uHorizon.value.set(0.13, 0.17, 0.19);
+    U.uZenith.value.set(0.2, 0.25, 0.27);
+    U.uSunGlow.value.set(0.13, 0.17, 0.19);
+    const dur = beats * BEAT;
+    this.prop('ground_a', 0.3, 0.72).position.set(-6.6, -1.1, 0);
+    // hers, with the grip at the origin, and the crowd that it is stuck in
+    const bike = new THREE.Group();
+    this.set.add(bike);
+    this.prop('grip', 1, 0, bike);
+    const rng = new Rng(11);
+    const rest: { m: THREE.Object3D; x: number; at: number }[] = [];
+    for (let i = 0; i < 10; i++) {
+      // next to hers, and behind it, as tight as they will go
+      const [row, n] = [i < 6 ? 0 : 1, i < 6 ? i : i - 6];
+      const m = this.prop(`bike_${'bca'[i % 3]}`, rng.next(), 0.5 + 0.05 * (n + 2 * row));
+      const lean = rng.range(-0.1, 0.14);
+      m.position.set(-0.7 - 0.5 * n + 0.9 * row, -1.1, 0.5 + 0.36 * n + 1.5 * row);
+      m.rotation.set(0, rng.range(-0.22, 0.2), lean);
+      rest.push({ m, x: lean, at: 0.02 + 0.02 * i });
+    }
+    this.set.add(hand.root);
+    const land = 0.46 * dur;
+    const pull = 0.78 * dur;
+    let t = this.over;
+    let got = false;
+    let gone = false;
+    const smear = V();
+    const at = V();
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      // in from the edge of the page, and a little beyond it; then down
+      const k = clamp(t / land);
+      const e = easeOut(k, 1.9);
+      const shut = clamp((t - 0.7 * land) / (0.42 * land));
+      const held = clamp((t - land) / 0.05);
+      const go = clamp((t - pull) / (dur - pull));
+      const yank = go * go;
+      const jolt = held * Math.exp(-Math.max(0, t - land) * 16);
+      const wait = held * (1 - go) * 0.0012 * Math.sin(t * 70);
+      bike.position.set(0.26 * yank, 0.34 * yank - 0.012 * jolt + wait, 0.1 * yank);
+      bike.rotation.set(0.5 * yank - 0.05 * jolt, -0.2 * yank, 0.25 * yank - 0.03 * jolt);
+      at.set(0, lerp(0.045, 0, smooth(0.62, 1, k)) + 0.03 * Math.sin(Math.PI * k), lerp(0.42, 0, e));
+      hand.root.position.copy(at).applyEuler(bike.rotation).add(bike.position);
+      hand.root.rotation.set(bike.rotation.x + lerp(0.34, 0, smooth(0.5, 1, k)), bike.rotation.y + lerp(-0.2, 0, e), bike.rotation.z + lerp(0.3, 0, smooth(0.4, 1, k)));
+      smear.set(0, 0, 0.16 * (1 - k)).add(at.set(-0.1 * go * (1 - go), -0.2 * go * (1 - go), 0));
+      hand.pose(shut, Math.max(jolt, go > 0 ? 1 : 0.35 * held), [lerp(8, 20, e) - 10 * yank, lerp(-4, 6, e)], smear);
+      if (k >= 1 && !got) {
+        got = true;
+        g.sfx('bump', 0.9, 1.5);
+        g.sfx('crank', 0.9);
+        if (!calm) g.juice.shake(0.35);
+      }
+      if (go > 0 && !gone) {
+        gone = true;
+        g.sfx('clatter', 0.8, 1.15);
+        g.sfx('whoosh', 0.6, 1.2);
+        if (!calm) g.juice.shake(0.6);
+      }
+      // the rest of them feel it
+      for (const r of rest) {
+        const s = t - land - r.at;
+        r.m.rotation.z = r.x + (s > 0 ? 0.02 * Math.exp(-s * 7) * Math.sin(s * 40) : 0) - 0.1 * yank;
+      }
+      const up = this.raised;
+      const d = lerp(1.06, 1, easeOut(clamp(t / dur), 2));
+      this.cam(dt, 0.33 * d, 0.165 * d, -0.25 * d, 0, 0.004 - 0.02 * up, 0.03 - 0.02 * up, 36, 0.1 - 0.06 * k, 0.04);
+      g.drift.set(0, 0, 0);
+      g.aim(0, 0, 0);
+    }
+    this.over = t - dur;
+  }
+
+  /** Out it comes, and it is hers before it has both wheels on the ground. This is the next leg's own road, and when she is in the saddle that simply goes on. */
+  private *mount(late: number): Script {
+    const g = this.g;
+    const h = g.hero;
+    const p = g.player;
+    g.build('bike');
+    const calm = g.juice.calm;
+    g.state = 'cut';
+    g.staged = true;
+    g.skip = false;
+    this.strike();
+    FX.shutter = 1 / 72;
+    const begin = late * BEAT;
+    // how far she has come, and how fast that is: on foot, and then no longer
+    const on = 0.64;
+    const walk = 7.6;
+    const v0 = 2 * walk * (on - PULL);
+    const top = Math.min(p.speed, 21);
+    const rest = MOUNTING - on;
+    const push = (top - v0 - 2 * walk * rest) / rest ** 2;
+    const way = (t: number) => {
+      const u = Math.max(0, Math.min(t, on) - PULL);
+      const r = Math.max(0, t - on);
+      return walk * u * u + v0 * r + walk * r * r + (push * r ** 3) / 3;
+    };
+    const pace = (t: number) => (t < on ? 2 * walk * Math.max(0, t - PULL) : v0 + 2 * walk * (t - on) + push * (t - on) ** 2);
+    const all = way(MOUNTING);
+    h.play('mount', 60, true);
+    h.rate = 0;
+    h.seek(begin / MOUNTING);
+    h.snap();
+    const fell = g.parked.map(() => false);
+    let t = begin + this.over;
+    let out = false;
+    let stepped = 0;
+    g.fresh = true;
+    while (t < MOUNTING && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const s = way(t) - all;
+      const v = pace(t);
+      const side = 1 - smooth(0.05, 0.94, t);
+      h.root.position.set(MOUNT.x * side, 0, -s);
+      // it is pointed at the road first, and then along it
+      h.root.rotation.y = 0.62 * Math.sin(Math.PI * clamp((t - 0.1) / 0.84) ** 0.7);
+      h.body.rotation.z = 0.16 * Math.sin(Math.PI * clamp((t - 0.45) / 0.5));
+      h.seek(t / MOUNTING);
+      g.bike.rear(...reared(t));
+      g.bike.steer = 0.3 * Math.sin(Math.PI * clamp((t - 0.3) / 0.6));
+      g.bike.update(dt, v, 0);
+      h.smear.value.set(0, 0, 0.012 * v);
+      h.update(dt, V(0, 0, 3 + v));
+      if (t > 0.1 && !out) {
+        out = true;
+        g.sfx('clatter', 1);
+        g.sfx('whoosh', 0.8, 0.9);
+        g.juice.shake(0.7);
+        g.bits.dust(MOUNT.x, 0, 6.2, 8, 1.3);
+      }
+      for (const [n, when] of [0.28, 0.43, 0.55].entries())
+        if (t > when && stepped <= n) {
+          stepped = n + 1;
+          g.sfx('step', 1, 0.9 + 0.1 * n);
+          g.bits.dust(h.root.position.x - 0.4, 0, -s, 3, 1, v);
+        }
+      // one of them goes, and so do all the others
+      for (const [i, q] of g.parked.entries()) {
+        const k = clamp((t - 0.16 - i * 0.075) / 0.36);
+        const last = i === g.parked.length - 1;
+        const lies = last ? 1.38 : 1.02 + 0.05 * (i % 2);
+        q.rz = lerp(-0.11, -lies, easeIn(k, 2.1));
+        if (k >= 1 && !fell[i]) {
+          fell[i] = true;
+          if (i % 2 === 0) g.sfx('bowl', 0.5, 1.5 - 0.08 * i);
+        }
+        q.track.write(q);
+      }
+      // it backs away in front of her, and falls in with how the leg is going to begin. Should that be a cut, it stays where it is
+      const to = g.opening(Math.min(0, t - MOUNTING));
+      const e = calm ? 0 : easeInOut(clamp(t / MOUNTING));
+      const up = this.raised;
+      const { x } = h.root.position;
+      this.cam(
+        dt, x + lerp(-0.35, to.at.x, e), lerp(0.95, to.at.y, e), -s + lerp(-3.5 - 0.6 * up, to.at.z, e),
+        x + lerp(0.5 - 0.3 * up, 0, e), lerp(0.82 - 0.1 * up, 1.18, e), -s - 0.22, 50, 0.07 * (1 - e), 0.05,
+      );
+      g.rig.ease(1 - smooth(0.5, 1, e), to.way, to.fov);
+      g.drift.set(0, 0, -v);
+      g.aim(0, 0, -s - 8);
+      g.stage.update(0, 75, g.zone.ahead);
+    }
+    for (const q of g.parked) {
+      q.rz = Math.min(q.rz, -1);
+      q.track.write(q);
+    }
+    g.bike.rear(0, 0);
+    g.bike.steer = 0;
+    h.root.rotation.set(0, 0, 0);
+    h.body.rotation.set(0, 0, 0);
+    h.rate = 1;
+    h.play('bike', 60, true);
+    h.snap(false);
+    // the leg takes her over where she has got to, and not a frame behind it
+    p.s = Math.max(0, way(t) - all);
+    g.intro = Math.max(0, t - MOUNTING);
+    p.speed = top;
+    g.ready = true;
   }
 
   /** Off the bike and in through the bus doors, seen side-on, in the longest half second of the day. */
@@ -464,8 +752,150 @@ export class Cuts extends Stagecraft {
     g.sfx('door', 1, 0.8);
   }
 
-  /** The doors are closing. The doors are always closing. */
-  private *shut(): Script {
+  /** Through the whole bus, and now there is nothing for it but to stand at the door like everybody else. */
+  private *halt(beats: number, music: number): Script {
+    const g = this.g;
+    const h = g.hero;
+    this.stage('bus', 8);
+    for (const c of [U.uHorizon, U.uZenith, U.uSunGlow]) c.value.set(0.96, 0.93, 0.86);
+    U.uSunDir.value.set(0.86, 0.5, 0.12).normalize();
+    this.prop('busexit', 0.5);
+    for (const z of [-12, -6, 6]) this.prop('busin', 0.5).position.set(0, 0, z);
+    const near = this.prop('busleaf', 0.5);
+    const far = this.prop('busleaf', 0.5);
+    far.rotation.y = Math.PI;
+    const rng = new Rng(g.day * 23 + 2);
+    const folk: { m: THREE.Mesh; ry: number; way: number }[] = [];
+    // the last one is in the way
+    for (const [n, x, z, dark] of [
+      ['p2', 0.35, -0.8, 0.5], ['p4', 1.0, -1.05, 0.55], ['p6', -0.35, -0.55, 0.45], ['p1', 1.65, -1.25, 0.6], ['p8', 0.5, -1.75, 0.65], ['p7', -0.9, -1.35, 0.6], ['p3', 1.3, -2.1, 0.7], ['p5', -0.2, -2.5, 0.7],
+      ['p3', 0.62, 1.15, 0.88], ['p5', 2.08, -0.56, 0.5],
+    ] as const) {
+      const m = this.prop(n, rng.next(), dark);
+      m.position.set(x, 0, z);
+      m.rotation.y = rng.range(-0.5, 0.5) + (rng.chance(0.5) ? -1.57 : 1.57);
+      folk.push({ m, ry: m.rotation.y, way: folk.length < 9 ? 0 : -1 });
+    }
+    const from = { x: 1.39, z: 0 };
+    this.cast('brace', from.x, 0, from.z, -Math.PI / 2);
+    // told backwards from when she is out of the door: whoever has less time comes in later
+    const all = 3 * BEAT;
+    const open = 1.3 * BEAT;
+    let t = all - beats * BEAT + this.over;
+    let band = false;
+    let ajar = false;
+    let off = false;
+    if (t < 0.1) g.sfx('brake');
+    while (t < all && !g.skip) {
+      const dt = yield;
+      t += dt;
+      if (!band && t >= all - Math.min(beats, 2) * BEAT) {
+        band = true;
+        this.lead(music - Math.max(0, beats - 2));
+      }
+      // it stops, and a moment later so does everybody in it
+      const lurch = Math.sin(Math.PI * clamp(t / 0.42)) * 0.13 - Math.sin(Math.PI * clamp((t - 0.36) / 0.3)) * 0.05;
+      // both halves come out a little, and then slide away along the outside
+      const k = easeOut(clamp((t - open) / 0.19), 1.8);
+      for (const [leaf, side] of [[near, 1], [far, -1]] as const) leaf.position.set(2.6 + 0.12 * smooth(0, 0.25, k), 0, side * (0.67 + 0.66 * k));
+      if (t > open && !ajar) {
+        ajar = true;
+        g.sfx('hiss');
+        g.juice.flash(0.35, 9);
+      }
+      const u = t - open - 0.1;
+      if (u > 0 && !off) {
+        off = true;
+        h.play('shove', 16, true);
+        h.rate = 1.12;
+        g.sfx('whoosh', 0.9, 1.1);
+      }
+      const go = Math.max(0, u - 0.13);
+      for (const f of folk) {
+        const aside = f.way * easeOut(clamp((go - 0.02 - 0.03 * f.way) / 0.16), 2);
+        f.m.rotation.set(-lurch * 0.9 + 0.55 * aside, f.ry + 0.7 * aside, 0);
+      }
+      h.root.position.set(from.x + 15 * go * go, 0, from.z - 0.2 * smooth(0, 0.14, go));
+      h.body.rotation.set(0, 0, lurch * (1 - clamp(u / 0.1)));
+      h.smear.value.set(1.6 * go, 0, 0);
+      h.update(dt, V(0.4 - 8 * go, 0, -4 * lurch));
+      const up = this.raised;
+      const e = easeInOut(clamp((t - open) / (all - open)));
+      const sway = 0.02 * Math.sin(t * 9) * (1 - k);
+      this.cam(
+        dt, lerp(2.0, 1.72, e) - 0.16 * up, 1.38 + sway, lerp(1.72, 2.15, e) + 0.45 * up,
+        lerp(1.74, 2.04, e) - 0.1 * up, lerp(1.38, 1.2, e) - 0.1 * up, 0, lerp(38, 47, e), 0.05 - lurch * 0.5, 0.05,
+      );
+      g.drift.set(0, 0, 0);
+      g.aim(1.5, 0, 0);
+    }
+    g.juice.flash(0.8, 9);
+    this.over = t - all;
+  }
+
+  /** And down to where the trains are. There are twenty-six steps, and she needs one of them. */
+  private *under(beats: number): Script {
+    const g = this.g;
+    const h = g.hero;
+    this.stage('street', 15);
+    U.uSunDir.value.set(0.34, 0.72, 0.6).normalize();
+    for (const c of [U.uHorizon, U.uZenith, U.uSunGlow]) c.value.set(0.96, 0.94, 0.88);
+    U.uFog.value.set(0.0005, 1.5, 0.4, 0);
+    this.prop('stairs', 0.4);
+    this.prop('wayout', 0.4).position.set(0, 3.05, -0.9);
+    const road = this.prop('ground_a', 0.3);
+    road.rotation.y = Math.PI / 2;
+    road.position.set(0, 0, 7.4);
+    const bus = this.prop('bus', 0.5);
+    bus.rotation.y = Math.PI / 2;
+    bus.position.set(1.65, 0, 4.15);
+    const way = this.prop('busdoor', 0.5);
+    way.rotation.y = Math.PI / 2;
+    way.position.set(0, 0, 4.15 - 1.29);
+    this.cast('jump', 0, 0.5, 2.6);
+    this.settle(V(0, 0, 9));
+    h.seek(0);
+    const dur = beats * BEAT;
+    const edge = 0.14;
+    const fly = dur - edge;
+    // where the last of it takes her, and how she gets there
+    const to = V(-0.1, -3.75, -8.3);
+    const lift = 3.2;
+    const drop = (2 * (lift * fly - to.y)) / fly ** 2;
+    let t = this.over;
+    let leapt = false;
+    g.sfx('land', 0.8);
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const u = Math.max(0, t - edge);
+      const k = u / fly;
+      const z = t < edge ? lerp(2.6, 0.1, t / edge) : lerp(0.1, to.z, k);
+      const y = t < edge ? 0.42 * (1 - t / edge) + 0.3 * Math.sin((Math.PI * t) / edge) : lift * u - 0.5 * drop * u * u;
+      if (u > 0 && !leapt) {
+        leapt = true;
+        h.play('jump', 30, true);
+        h.rate = 0.62;
+        g.sfx('jump', 1, 0.9);
+        g.bits.dust(0, 0, 0, 6, 1.2);
+      }
+      h.root.position.set(lerp(0.15, to.x, k), y, z);
+      h.body.rotation.x = lerp(-0.2, 0.12, k);
+      h.smear.value.set(0, 0.2 * k, 0.3);
+      h.update(dt, V(0, -9 * k, 14));
+      // it starts with the whole flight, and by the end there is nothing but her
+      const up = this.raised;
+      const e = easeIn(clamp(t / dur), 1.6);
+      this.cam(dt, 0.5, -3.3, -9.9, lerp(0.1, to.x, e), lerp(0.35 - 0.3 * up, y + 0.95, e), lerp(1, z, e), 50, -0.09 + 0.06 * e, 0.06);
+      g.drift.set(0, 0, -12);
+      g.aim(0, -2, -3);
+    }
+    this.over = t - dur;
+    g.sfx('train', 0.5, 1.2);
+  }
+
+  /** It is about to leave. They all are, always. */
+  private *shut(beats: number): Script {
     const g = this.g;
     this.stage('station', 9);
     this.prop('mdoor_frame', 0.1);
@@ -490,35 +920,75 @@ export class Cuts extends Stagecraft {
       m.position.set(x, 0, z);
       m.rotation.y = ry;
     }
-    this.cast('jump', 0, 0, 3);
-    g.hero.rate = 1.15;
+    const h = g.hero;
+    const all = 3 * BEAT;
+    const jump = 0.6;
+    const through = 0.83;
+    const pace = 13;
+    let t = all - beats * BEAT + this.over;
+    let off = false;
+    let slam = false;
+    this.cast('run', 0, 0, pace * through);
+    this.settle(V(0, 0, 14));
+    h.rate = 1.5;
     g.sfx('gate');
-    let t = 0;
-    const dur = 0.56;
-    while (t < dur && !g.skip) {
+    this.lead(beats);
+    while (t < all && !g.skip) {
       const dt = yield;
       t += dt;
-      const k = t / dur;
-      const gap = lerp(0.8, 0.1, easeIn(k, 2.1));
+      // they wait for nobody, but they do take their time over it
+      const gap = lerp(0.8, 0.02, easeIn(clamp((t - 0.24) / 0.68), 1.7));
       R.position.set(gap, 0, 0);
       L.position.set(-gap, 0, -0.065);
-      const h = g.hero;
-      h.root.position.set(0.05, 0.25 + 0.42 * Math.sin(k * 3), lerp(4.6, -1.1, easeInOut(k * 0.96 + 0.04)));
-      // turn sideways and hope
-      h.root.rotation.y = Math.PI + lerp(0, 0.95, smooth(0.25, 0.7, k));
-      h.body.rotation.x = lerp(0.1, -0.25, k);
-      h.smear.value.set(0, 0, 0.5);
-      h.update(dt, V(0, 0, 16));
-      this.cam(dt, lerp(0.6, 0.3, k), 1.15, lerp(-3.3, -2.9, k), 0, 1.16, 0, 52, -0.1 + k * 0.05);
+      const k = clamp((t - jump) / (all - jump));
+      if (t > jump && !off) {
+        off = true;
+        h.play('jump', 24, true);
+        h.rate = 1.1;
+        g.sfx('jump', 1, 1.05);
+      }
+      // round whoever is in the way, then turn sideways and hope
+      const far = pace * (through - t);
+      const swerve = Math.sin(clamp((through - t) / 0.62) * TAU);
+      h.root.position.set(0.03 - 0.17 * Math.max(0, far) + 0.3 * swerve, 0.1 + 0.34 * Math.sin(Math.PI * clamp(k * 1.15)), far);
+      h.root.rotation.y = lerp(-0.17, 1.15, smooth(0.1, 0.55, k));
+      h.body.rotation.x = lerp(0.1, -0.2, k);
+      h.body.rotation.z = 0.2 * swerve * (k > 0 ? 0 : 1);
+      h.smear.value.set(0, 0, 0.35);
+      h.update(dt, V(0, 0, 14));
+      if (t > 0.92 && !slam) {
+        slam = true;
+        g.juice.shake(0.8);
+        g.sfx('slam', 0.9, 0.7);
+      }
+      const e = clamp(t / all);
+      const up = this.raised;
+      this.cam(dt, lerp(0.75, 0.5, e), lerp(1.3, 1.05, e), lerp(-3.5, -2.7, easeIn(e, 2)) - 0.3 * up, lerp(0.05, -0.05, e), 1.16 - 0.1 * up, 0, 50, -0.08 + e * 0.05, 0.05);
       g.drift.set(0, 0, 5);
+      g.aim(0, 0, 1);
     }
-    g.juice.shake(0.8);
     g.juice.burst(0.8, 6);
-    g.sfx('slam', 0.9, 0.7);
+    this.over = t - all;
+  }
+
+  /** The last of it, and every door in the city between her and her desk. */
+  private *arrive(quick: boolean): Script {
+    const g = this.g;
+    // all of this comes later than the rest of the game. Should it still be on its way, she will have to do without it
+    const there = g.assets.has('hq');
+    yield* this.crowd(there && quick ? 8 : 0);
+    if (!g.skip) yield* this.climb();
+    if (!there) {
+      g.juice.flash(1, 6);
+      return;
+    }
+    // no two days are the same, except that they are
+    if (!g.skip && (!quick || g.day % 2 === 0)) yield* this.front(quick ? 2 : 2.5);
+    if (!g.skip && (!quick || g.day % 2 === 1)) yield* this.lobby(quick ? 2 : 1.5);
   }
 
   /** A wall of black coats, and then it opens. */
-  private *crowd(): Script {
+  private *crowd(skip: number): Script {
     const g = this.g;
     this.stage('train');
     U.uHorizon.value.set(0.96, 0.93, 0.86);
@@ -536,6 +1006,7 @@ export class Cuts extends Stagecraft {
         folk.push({ m, x, z: -r * 0.55 });
       }
     this.cast('run', 0, 0, -9, Math.PI);
+    this.settle(V(0, 0, -15));
     let t = 0;
     let burst = false;
     const hush = 0.3;
@@ -555,8 +1026,8 @@ export class Cuts extends Stagecraft {
         g.juice.burst(1, 2.6);
         g.juice.shake(0.7);
         g.sfx('crash', 0.7, 1.3);
-        // one bar of drums from here to the office
-        g.audio.section('rush', Math.min(6, g.day - 1), 16);
+        // from here to the office it is drums
+        g.audio.section('rush', Math.min(6, g.day - 1), 32 + skip);
       }
       const h = g.hero;
       h.rate = 1.7;
@@ -580,6 +1051,7 @@ export class Cuts extends Stagecraft {
       st.position.set(0, 4.8 * i, -10 * i);
     }
     this.cast('run', 0, -4.8, 10);
+    this.settle(V(0, -5, 15));
     // the steps rise under the camera too: about half a metre for every metre ahead of her
     const shots = [
       { until: 1 * BEAT, p: [-0.9, 0.2, 2.9], l: [0, 1.5, -2], f: 76, r: -0.14 },
@@ -617,14 +1089,204 @@ export class Cuts extends Stagecraft {
       g.drift.set(0, 5, -15);
       g.aim(0, y, z);
     }
+    this.over = Math.max(0, t - shots[2]!.until);
+  }
+
+  /** Forever Limited. From across the square it is as flat as a drawing of itself, and she is the only thing in it that moves, if you do not count the sun. */
+  private *front(beats: number): Script {
+    const g = this.g;
+    const h = g.hero;
+    this.stage('street', 46);
+    FX.shutter = 1 / 200;
+    U.uSunDir.value.set(-0.5, 0.62, 0.6).normalize();
+    U.uFog.value.set(0.0012, 1.5, 0.4, 0);
+    this.prop('hq', 0.5);
+    const at = 12.85;
+    const late = 9 * 60 - g.left / 60;
+    const hands = (['hq_hour', 'hq_min', 'hq_sec'] as const).map((n, i) => {
+      const m = this.prop(n, 1);
+      m.position.set(0, at, 0);
+      m.rotation.z = -TAU * ((late / [720, 60, 1][i]!) % 1);
+      return m;
+    });
+    const shade = this.prop('shade');
+    shade.layers.set(CAST_LAYER);
+    shade.position.z = 34;
+    const rng = new Rng(7);
+    for (const x of [-32.2, -25, -17.8, -10.6, 10.6, 17.8, 25, 32.2]) {
+      const m = this.prop(rng.chance(0.5) ? 'tree_a' : 'tree_b', rng.next());
+      m.position.set(x, 0.5, 9.4);
+      m.rotation.y = rng.range(0, TAU);
+      m.scale.setScalar(rng.range(0.85, 1.05));
+    }
+    const dur = beats * BEAT;
+    const pace = 17.5;
+    const up = this.raised;
+    const lane = 20;
+    this.cast('run', 0, 0, lane, -Math.PI / 2);
+    this.settle(V(-16, 0, 0));
+    h.rate = 1.7;
+    let t = this.over;
+    g.sfx('whoosh', 0.7, 0.7);
+    g.sfx('pulse', 0.8);
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const x = lerp(-11.5, -9, up) + pace * t;
+      h.root.position.set(x, 0, lane);
+      h.smear.value.set(0.2, 0, 0);
+      h.update(dt, V(-6, 0, 0));
+      // what is at her heels is only a shadow, but it gains on her
+      shade.position.x = x - 3.2 + 2 * (t / dur) - 14 * (0.5 / 0.6 - (0.62 / 0.6) * (46 / 95));
+      hands[2]!.rotation.z = -TAU * ((late + t / 60) % 1);
+      if (Math.random() < dt * 30) g.bits.dust(x - 0.5, 0, lane, 1, 0.8);
+      const k = clamp(t / dur);
+      this.cam(dt, 0, 2.5, lerp(64, 61, k) - 7 * up, 0, 8.6, 0, 22, 0);
+      g.drift.set(-4, 0, 0);
+      g.aim(0, 0, 12);
+    }
+    this.over = Math.max(0, t - dur);
+  }
+
+  /** There is a notice. It is for other people. */
+  private *lobby(beats: number): Script {
+    const g = this.g;
+    const h = g.hero;
+    this.stage('officeside', 13);
+    for (const c of [U.uHorizon, U.uZenith, U.uSunGlow]) c.value.set(0.96, 0.94, 0.88);
+    U.uFog.value.set(0.012, 1.5, 0.95, 0);
+    U.uSunDir.value.set(0.34, 0.5, 0.8).normalize();
+    this.prop('lobby', 0.5);
+    const l = this.prop('lobby_l', 0.5);
+    const r = this.prop('lobby_r', 0.5);
+    l.position.x = -1.08;
+    r.position.x = 1.08;
+    const notice = this.prop('norun', 0.5);
+    for (const [n, x, z, ry] of [['p3', -5.3, -2.6, 0.5], ['p4', 5.4, -3.2, 0.2], ['p7', 6.3, -2.7, -0.5]] as const) {
+      const m = this.prop(n, 0.4, 0.3);
+      m.position.set(x, 0, z);
+      m.rotation.y = ry;
+    }
+    const dur = beats * BEAT;
+    const hit = 0.42 * dur;
+    const pace = 12.5;
+    this.cast('shove', 0, 0, 4);
+    this.settle(V(0, 0, 13));
+    h.seek(0);
+    h.rate = 0.652 / dur;
+    let t = this.over;
+    let open = false;
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const u = t - hit;
+      const up = this.raised;
+      if (u > 0 && !open) {
+        open = true;
+        g.sfx('door', 1, 1.1);
+        g.sfx('hiss', 0.5, 1.3);
+        g.juice.shake(0.7);
+        g.juice.burst(0.6, 7);
+      }
+      const swing = u > 0 ? 1.72 * easeOut(clamp(u / 0.16), 2.4) - 0.1 * Math.sin(clamp((u - 0.16) / 0.2) * Math.PI) : 0;
+      l.rotation.y = swing;
+      r.rotation.y = -swing * 0.96;
+      // over it goes, and everything it says with it
+      const fall = clamp((u - 0.05) / 0.3);
+      notice.position.set(1.62 - 0.5 * up + 0.5 * fall, 0, -2.0 - 0.6 * fall);
+      notice.rotation.set(-1.45 * easeIn(fall, 1.8), 0.5 * fall, -0.3 * fall);
+      h.root.position.set(-0.12, 0, 0.62 - pace * u);
+      h.smear.value.set(0, 0, 0.3);
+      h.update(dt, V(0, 0, 13));
+      const k = clamp(t / dur);
+      this.cam(dt, 0.55, 0.92, -5.2 - 0.5 * up, -0.02, lerp(1.3, 1.5, k) - 0.1 * up, 0, 52, -0.07 + 0.05 * k, 0.08);
+      g.drift.set(0, 0, -6);
+      g.aim(0, 0, -2);
+    }
+    this.over = Math.max(0, t - dur);
     g.juice.flash(1, 6);
   }
 
   // ---------------------------------------------------------------- nine o'clock
 
+  /** What the time clock sees of her, past everybody else's desks. Nobody looks up. */
+  private *dive(beats: number): Script {
+    const g = this.g;
+    const h = g.hero;
+    this.stage('officeside', 15);
+    g.deaf = 0.35;
+    for (const c of [U.uHorizon, U.uZenith, U.uSunGlow]) c.value.set(0.96, 0.94, 0.88);
+    U.uFog.value.set(0.014, 1.5, 0.95, 0);
+    U.uSunDir.value.set(0.6, 0.52, -0.6).normalize();
+    const rng = new Rng(g.day * 13 + 1);
+    for (const side of [1, -1]) {
+      for (let i = 0; i < 4; i++) {
+        // her own floor, and the same again across the aisle. No sun would ever get in under that ceiling
+        const half = this.prop('s_own', 0.5);
+        half.layers.disable(CAST_LAYER);
+        half.rotation.y = side > 0 ? Math.PI : 0;
+        half.position.set(side * 1.17, 0, 6 + 12 * i);
+      }
+      for (let z = 3; z < 36; z += 4) {
+        this.prop(rng.chance(0.5) ? 'pod_a' : 'pod_b', 0.4, 0.12).position.set(side * 3.9, 0, z);
+        for (const d of [-1.12, 1.12]) {
+          const m = this.prop(rng.pick(SITTING), rng.next(), 0.35);
+          m.position.set(side * 3.9 + rng.range(-0.8, 0.8), 0.04, z + d);
+          m.rotation.y = d > 0 ? 0 : Math.PI;
+        }
+      }
+    }
+    const card = this.prop('card', 1);
+    card.matrixAutoUpdate = false;
+    const dur = beats * BEAT;
+    const air = 0.5;
+    const leap = dur - air;
+    const pace = 12.5;
+    const up = this.raised;
+    // a narrow page needs more room for the arm
+    const [far, near] = [5.4, 1.35 + 0.3 * up];
+    this.cast('run', 0, 0, far + pace * leap);
+    this.settle(V(0, 0, 14));
+    h.rate = 1.6;
+    let t = 0;
+    let off = false;
+    let ticks = 0;
+    let steps = 0;
+    g.sfx('whoosh', 0.6, 0.8);
+    while (t < dur && !g.skip) {
+      const dt = yield;
+      t += dt;
+      // nothing else to be heard
+      if (t >= ticks * BEAT) g.sfx('clock', 2, ticks++ % 2 ? 1 : 1.12);
+      if (t >= steps * 0.167 && t < leap) g.sfx('step', 1, steps++ % 2 ? 1 : 0.94);
+      const k = clamp((t - leap) / air);
+      // quick, then hanging in the air, then quick
+      const z = k > 0 ? lerp(far, near, k + 0.09 * Math.sin(k * TAU)) : far + pace * (leap - t);
+      if (k > 0 && !off) {
+        off = true;
+        h.play('reach', 22, true);
+        h.rate = 0.9;
+        g.sfx('jump', 1, 0.95);
+        g.sfx('pulse');
+        g.bits.sheets(-1.6, 1, z + 1, 7, 2.4, -3);
+        g.bits.sheets(1.6, 1, z + 2, 7, 2.4, -3);
+      }
+      const y = 0.55 * Math.sin(Math.PI * 0.85 * k);
+      h.root.position.set(0, y, z);
+      h.smear.value.set(0, 0, 0.35);
+      h.update(dt, V(0, -3 * k, 14));
+      card.matrix.multiplyMatrices(h.handR.matrixWorld, HELD);
+      const e = clamp(t / dur);
+      this.cam(dt, 0.45, 1.05, 0, -(0.26 + 0.2 * up) * e * e, lerp(1.2, y + 1.12, e) - 0.1 * up, z, 56, lerp(-0.09, 0.05, e), 0.05);
+      g.drift.set(0, 0, -10);
+      g.aim(0, 0, 6);
+    }
+  }
+
   *punch(): Script {
     const g = this.g;
     const spare = Math.max(0, g.left);
+    yield* this.dive(g.day > 1 ? 2 : 3);
     this.stage('clockin', 3.4);
     this.prop('punch', 0.4);
     const arm = this.arm();
@@ -632,7 +1294,7 @@ export class Cuts extends Stagecraft {
     card.rotation.set(-Math.PI / 2, 0, 0);
     // across the whole width of the wall, from somewhere that is not in the picture
     const from = V(-3.6, -0.75, 0.75);
-    const back = V(-2.3, -0.42, 0.5);
+    const back = V(-2.3 + 1.15 * this.raised, -0.42, 0.5);
     const slot = V(-0.02, -0.055, 0.15);
     g.sfx('whoosh', 1, 0.7);
     g.hud.clock(spare, false);
@@ -641,8 +1303,9 @@ export class Cuts extends Stagecraft {
     while (t < 0.62) {
       const dt = yield;
       t += dt;
-      const k = clamp((t - 0.06) / 0.26);
-      const e = easeIn(k, 3);
+      // she is already on her way
+      const k = clamp(t / 0.28);
+      const e = easeIn(k, 2);
       const wob = Math.sin(t * 60) * 0.03 * (1 - k);
       const tip = back.clone().lerp(slot, e);
       tip.y += Math.sin(e * Math.PI) * 0.16 + wob;

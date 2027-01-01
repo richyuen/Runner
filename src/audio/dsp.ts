@@ -293,6 +293,26 @@ export const EFFECTS: Record<string, () => Wave> = {
   thump: () => level(drive(mix(
     [thud(0.8, 88, 5.5), 1.35], [filter(hiss(0.5, (t) => exp(-t * 9)), 'lp', (t) => 420 + 3600 * exp(-t * 22)), 0.9], [filter(hiss(0.06, (t) => exp(-t * 70)), 'bp', 1900, 0.8), 1],
     ...[0.09, 0.14, 0.17, 0.25, 0.31, 0.42, 0.55].map((at, i) => [INSTRUMENTS[i % 3 ? 'wood' : 'tock'](), 0.24 - i * 0.026, at] as const)), 1.9), 0.98),
+  // the one she was supposed to be on: through the gears, and round the corner
+  depart: () => {
+    const rev = (t: number) => (t < 0.62 ? 44 + 52 * (t / 0.62) : t < 1.3 ? 58 + 40 * ((t - 0.62) / 0.68) : 66 + 22 * (t - 1.3));
+    const far = (t: number) => exp(-t * 1.5) * min(1, t * 30);
+    return level(drive(mix(
+      [filter(sawn(2.3, rev, (t) => far(t)), 'lp', (t) => 300 + 900 * exp(-t * 1.6), 0.8), 1],
+      [filter(sawn(2.3, (t) => rev(t) * 2.01, (t) => far(t) * 0.5), 'bp', 420, 0.9), 0.8],
+      [filter(make(2.3, (t) => noise() * far(t) * (0.6 + 0.4 * sin(TAU * rev(t) * 0.5 * t))), 'bp', (t) => 260 + 700 * exp(-t * 2), 0.7), 1.1]), 1.5), 0.85, 0.3);
+  },
+  // eleven tons of it, and a stop that nobody had told the driver about
+  brake: () => level(mix(
+    [filter(make(0.62, (t) => (saw((2140 - 420 * t) * t) + 0.7 * saw((2171 - 395 * t) * t) + 0.5 * noise()) * min(1, t * 24) * pow(max(0, 1 - t / 0.62), 0.7) * (0.7 + 0.3 * sin(TAU * 31 * t))), 'bp', 2500, 2.2), 1],
+    [filter(hiss(0.62, (t) => min(1, t * 20) * exp(-t * 4)), 'lp', 420), 1.3]), 0.7, 0.05),
+  // air, and then both halves of a door
+  hiss: () => level(mix([filter(hiss(0.5, (t) => min(1, t * 160) * exp(-t * 8)), 'hp', 2600), 1], [thud(0.2, 150, 18), 0.8, 0.13], [INSTRUMENTS.clank(), 0.3, 0.14]), 0.8),
+  // seven bicycles, one after another, and every one of them has a bell
+  clatter: () => level(drive(mix(
+    [thud(0.3, 170, 13), 0.8], [INSTRUMENTS.clank(), 0.8], [filter(hiss(0.1, (t) => exp(-t * 40)), 'hp', 2400), 0.5],
+    ...[0.09, 0.16, 0.24, 0.31, 0.39, 0.47, 0.56].flatMap((at, i) => [[INSTRUMENTS.clank(), 0.5 - 0.04 * i, at] as const, [filter(hiss(0.05, (t) => exp(-t * 80)), 'bp', 3100 + 300 * (i % 3), 0.9), 0.5 - 0.05 * i, at] as const]),
+    ...[0.11, 0.34, 0.5].map((at, i) => [struck(0.5, [[2489 + 190 * i, 1, 9], [4020 + 260 * i, 0.5, 12]]), 0.2, at] as const)), 1.5), 0.92, 0.05),
   // four strokes to a beat, there and back again
   brush: () => level(filter(make(0.32, (t) => noise() * pow(Math.abs(sin((Math.PI * t) / 0.0815)), 0.7) * (0.6 + 0.4 * noise())), 'bp', (t) => (floor(t / 0.0815) % 2 ? 3100 : 4300), 1.2), 0.6),
 

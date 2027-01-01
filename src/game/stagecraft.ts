@@ -86,6 +86,11 @@ export class Stagecraft {
     h.update(0, V());
   }
 
+  /** Let her scarf hang, or fly, for a while before the curtain goes up. */
+  protected settle(wind = V()) {
+    for (let i = 0; i < 40; i++) this.g.hero.update(1 / 60, wind);
+  }
+
   protected cam(dt: number, px: number, py: number, pz: number, lx: number, ly: number, lz: number, fov: number, roll = 0, near?: number) {
     this.g.rig.shot(dt, this.pos.set(px, py, pz), this.look.set(lx, ly, lz), fov, roll, near);
   }

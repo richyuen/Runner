@@ -451,6 +451,14 @@ export class Hud {
     this.verdict('fine', '准时', 'On time', `${spare.toFixed(1)} s to spare\nBonus ${count(bonus)}`);
   }
 
+  /** A punch card with both kinds of stamp, as good as unseen, while the game is loading. A browser takes its time over the first one, and that would be while it slides in. */
+  rehearse(on: boolean) {
+    this.el.classList.toggle('rehearsing', on);
+    const week = [{ day: 1, spare: 9 }, { day: 2, spare: null }];
+    if (on) this.onTime(week, 9, 900, 900);
+    else this.clear();
+  }
+
   /** Back to a clean page, ready to run. */
   clear() {
     this.show('.result', false);

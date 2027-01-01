@@ -7,9 +7,9 @@ import { CAST_LAYER } from '../render/Pipeline';
 import { Scarf } from './Scarf';
 import { clamp, damp } from '../core/math';
 
-export type ClipName = 'run' | 'jump' | 'vault' | 'slide' | 'trip' | 'fall' | 'idle' | 'hang' | 'reach' | 'lunge' | 'bike' | 'drop' | 'crouch' | 'push' | 'type' | 'trudge' | 'weary' | 'topple';
+export type ClipName = 'run' | 'jump' | 'vault' | 'slide' | 'trip' | 'fall' | 'idle' | 'hang' | 'reach' | 'lunge' | 'bike' | 'drop' | 'crouch' | 'push' | 'type' | 'trudge' | 'weary' | 'topple' | 'getup' | 'mount' | 'brace' | 'shove';
 /** Those that go round and round. */
-const LOOPS = new Set<ClipName>(['run', 'idle', 'bike', 'slide', 'push', 'type', 'trudge', 'weary']);
+const LOOPS = new Set<ClipName>(['run', 'idle', 'bike', 'slide', 'push', 'type', 'trudge', 'weary', 'brace']);
 
 export type FaceName = 'plain' | 'brush' | 'press' | 'smile' | 'sleep';
 
@@ -215,9 +215,10 @@ export class Hero {
     return (((this.time % d) + d) % d) / d;
   }
 
-  snap() {
+  /** No blending from whatever she was doing before. `still`: and nothing of that left in her scarf either. */
+  snap(still = true) {
     for (const k of this.weights.keys()) this.weights.set(k, k === this.clip ? 1 : 0);
-    this.scarf.reset();
+    if (still) this.scarf.reset();
   }
 
   /** Set the current clip's position directly, 0..1. */

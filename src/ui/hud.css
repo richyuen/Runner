@@ -323,6 +323,10 @@
 @keyframes later { from { visibility: hidden; } }
 #ui.over .where, #ui.over .points { visibility: hidden; }
 
+/* it is the moving that costs: so on the move, and half way there already */
+#ui.rehearsing { opacity: 0.002; z-index: 1; }
+#ui.rehearsing * { animation-duration: 20s !important; animation-delay: -5s !important; }
+
 /* ---------------------------------------------------------------- pause */
 
 #ui .pause {

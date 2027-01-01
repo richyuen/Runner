@@ -2,6 +2,7 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from kit import *
+from bicycle import *
 
 reset()
 KIT = []
@@ -355,6 +356,59 @@ def arm():
 
 
 arm()
+
+
+# -- the handlebar of a bicycle that is about to be hers ------------------------------------------------------
+def grip():
+    """The whole bicycle, as seen by whoever takes hold of it: the right-hand grip lies along X, its end at +X, and the rest of it follows from that.
+    Fingers come over it towards +Y. See src/actors/Hand.ts for how thick it may be."""
+    A, E = V(.21, .352, .984), V(.285, .285, .962)
+    x = (E - A).normalized()
+    z = (V(0, 0, 1) - x * x.z).normalized()
+    place = Matrix((x, z.cross(x), z)).transposed().to_4x4()
+    place.translation = (A + E) / 2
+    B = MB()
+    full = MB()
+    bike_frame(full, 'blue')
+    bike_front(full, 'blue', basket='pale')
+    crank(full, 0)
+    for c in (REAR, FRONT):
+        wheel(full, c, None, 9)
+    B.merge(full, place.inverted())
+    # the rubber: a flange at either end, and ribs between them
+    ribs = [(-.0635, .0110), (-.0635, .0205), (-.0590, .0205), (-.0575, .0168)]
+    n = 15
+    for i in range(n):
+        a = -.0560 + i * .1120 / n
+        ribs += [(a, .0168), (a + .0012, .0156), (a + .0030, .0156), (a + .0042, .0168)]
+    ribs += [(.0580, .0168), (.0600, .0200), (.0655, .0200), (.0680, .0165), (.0686, .0080)]
+    rings = [circle((a, 0, 0), (1, 0, 0), r, 24) for a, r in ribs]
+    B.loft(rings, ['ink' if r1 > .0160 or r0 > .0160 else 'char' for (_, r0), (_, r1) in zip(ribs, ribs[1:])])
+    # the bar where it comes out of it, and what is clamped to that: a brake, and a bell
+    inv = place.inverted()
+    bar = [(-.05, 0, 0), (-.0743, 0, 0)] + [tuple(inv @ V(*p)) for p in ((.155, .372, .981), (.07, .385, .965), (-.07, .385, .965))]
+    B.tube(bar, .0122, 14, 'pale')
+    B.cyl((-.088, .002, 0), (-.070, .0, 0), .0172, .0172, 16, 'steel')
+    B.rbox((-.079, .018, -.005), (.018, .022, .018), 'steel', .004)
+    lever = [(-.079, .026, -.006), (-.068, .050, -.017), (-.040, .065, -.026), (.0, .0695, -.030), (.040, .0680, -.031), (.064, .0630, -.030)]
+    B.tube(lever, [.0062, .0060, .0054, .0050, .0046, .0044], 10, 'pale')
+    B.ellipsoid((.067, .0622, -.030), .0074, 'pale', 12, 8)
+    t = V(*bar[2])
+    d = (t - V(*bar[1])).normalized()
+    up = (V(0, 0, 1) - d * d.z).normalized()
+    m = Matrix((d, up.cross(d), up)).transposed().to_4x4()
+    m.translation = V(*bar[1]).lerp(t, .62)
+    B.cyl((-.008, 0, 0), (.008, 0, 0), .0165, .0165, 14, 'steel', m=m)
+    B.cyl((0, 0, .012), (0, 0, .024), .006, .006, 8, 'steel', m=m)
+    B.loft([circle((0, 0, h), (0, 0, 1), r, 28) for h, r in ((.0205, .0285), (.0215, .0300), (.0260, .0300), (.0335, .0275), (.0395, .0215), (.0432, .0125), (.0442, .0030))], 'pale', m=m)
+    B.cyl((0, 0, .0436), (0, 0, .0470), .0035, .0028, 8, 'steel', m=m)
+    B.tube([(-.004, -.016, .010), (-.006, -.034, .016), (-.004, -.046, .022)], .0034, 8, 'steel', m=m)
+    for bow in ([(-.079, .030, -.004), (-.095, .075, .030), (-.150, .150, .045), (-.215, .225, .0), (-.245, .250, -.14)], [(-.20, .02, .012), (-.215, .10, .050), (-.235, .19, .030), (-.255, .245, -.08)]):
+        B.tube(bow, .0036, 8, 'ink')
+    reg(B, 'grip', 40)
+
+
+grip()
 
 
 # -- doors ------------------------------------------------------------------------------------------------

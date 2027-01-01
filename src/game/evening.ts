@@ -186,11 +186,6 @@ export class Evening extends Stagecraft {
     return f;
   }
 
-  /** Let her scarf hang for a while before the curtain goes up. */
-  private settle(wind = V()) {
-    for (let i = 0; i < 40; i++) this.g.hero.update(1 / 60, wind);
-  }
-
   // ---------------------------------------------------------------- work
 
   /** Nine o'clock and one second. */

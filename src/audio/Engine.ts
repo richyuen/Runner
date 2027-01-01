@@ -5,11 +5,11 @@ import type { Section, Sfx, Sound } from './Sound';
 /** Loudness of each effect in the mix. */
 const VOLUME: Record<Sfx, number> = {
   step: 0.2, jump: 0.42, land: 0.5, slide: 0.42, lane: 0.34, tick: 0.34, coffee: 0.8, close: 0.55, trip: 0.85, crash: 1, bump: 0.75, bowl: 0.85, bell: 0.42, slam: 0.95, door: 0.95, horn: 0.5, train: 0.8,
-  beep: 0.5, stamp: 1, cut: 0.6, whoosh: 0.6, gate: 0.4, splash: 0.5, crank: 0.5, clock: 0.4, late: 1, pulse: 0.8, go: 0.7, brush: 0.5, fall: 0.8, thump: 1,
+  beep: 0.5, stamp: 1, cut: 0.6, whoosh: 0.6, gate: 0.4, splash: 0.5, crank: 0.5, clock: 0.4, late: 1, pulse: 0.8, go: 0.7, brush: 0.5, fall: 0.8, thump: 1, depart: 0.8, clatter: 0.8, brake: 0.5, hiss: 0.7,
   type: 0.34, roll: 0.8, paper: 0.6, key: 0.5, latch: 0.5, flick: 0.5, mew: 0.34, purr: 0.5, pad: 0.6,
 };
 /** Effects heavy enough for the band to get out of their way. */
-const HEAVY = new Set<Sfx>(['crash', 'trip', 'slam', 'stamp', 'late', 'door']);
+const HEAVY = new Set<Sfx>(['crash', 'trip', 'slam', 'stamp', 'late', 'door', 'clatter']);
 /** Repeated often enough to need a little variety. */
 const LOOSE = new Set<Sfx>(['step', 'land', 'jump', 'lane', 'slide', 'bump', 'whoosh', 'splash']);
 const PENTATONIC = [0, 2, 4, 7, 9];

@@ -78,6 +78,22 @@ export const SONGS: Record<Section, Song | null> = {
     ],
   },
 
+  // two bars between one leg and the next. Whoever comes in late hears only the end of it, and it always ends on the first beat of what follows
+  dash: {
+    root: 0, tone: 14000, swell: true,
+    parts: [
+      { i: 'tock', p: ['X...x...X...x...', 'X.x.x.x.X.x.x...'], v: 0.9, wet: 0.2 },
+      { i: 'heart', p: ['X.......X.......', '................'], v: 0.9 },
+      { i: 'taiko', p: ['X.......x..x....', 'X..x..X..x......'], v: 0.7, len: 2.4 },
+      { i: 'riser', p: ['......X.........', '................'], v: 0.66 },
+      { i: 'bass', p: ['0 . . . . . . . 0 . . . 1 . . .', '0 . 0 . 1 . 1 . 3 . 5 . 6 . . .'], v: 0.74, len: 1.6 },
+      { i: 'wood', p: ['........x.x.x.x.', 'x.xxx.xxx.xxx...'], v: 0.36, pan: 0.3 },
+      { i: 'kick', p: ['................', 'X...X...X.X.X...'], v: 0.95 },
+      { i: 'snare', p: ['............g.g.', 'g.g.x.x.xxXXX...'], v: 0.76 },
+      { i: 'drum', p: ['................', '....x.x.xxxxx...'], v: 0.6, pan: -0.3 },
+    ],
+  },
+
   street: {
     root: 0, tone: 16000, hit: 1,
     parts: [

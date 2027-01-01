@@ -732,6 +732,228 @@ topple = {
 }
 clip('topple', 1.25, topple)
 
+# ---------------------------------------------------------------------------
+# From one scene to the next. Here the hands are told where to be as well
+# ---------------------------------------------------------------------------
+LIMBS = {}
+for s in 'RL':
+    LIMBS['arm_' + s] = ('uparm_' + s, 'loarm_' + s, 'hand_' + s, V(1, 0, 0))
+    LIMBS['leg_' + s] = ('thigh_' + s, 'shin_' + s, 'foot_' + s, V(-1, 0, 0))
+
+
+def axes(along, across):
+    """A frame with one axis along the first, and another as near to the second as that leaves room for."""
+    a = V(along).normalized()
+    b = V(across)
+    b = (b - a * b.dot(a)).normalized()
+    return Matrix((a, b, a.cross(b))).transposed()
+
+
+def put(pose, loc, limb, to, pole):
+    """Bend an arm or a leg until the wrist or the ankle is where it is wanted. pole: which way the elbow or the knee points. Returns which way round the lower half of it is."""
+    a, b, c, hinge = LIMBS[limb]
+    M = fk(pose, loc)[J[a][2]]
+    top = M @ V(J[a][0])
+    d1, d2 = V(J[b][0]) - V(J[a][0]), V(J[c][0]) - V(J[b][0])
+    l1, l2 = d1.length, d2.length
+    way = V(to) - top
+    D = min(max(way.length, abs(l1 - l2) + .02), (l1 + l2) * .9985)
+    w = way.normalized()
+    p = V(pole)
+    p = (p - w * p.dot(w)).normalized()
+    x = (l1 * l1 + D * D - l2 * l2) / (2 * D)
+    mid = top + w * x + p * math.sqrt(max(0, l1 * l1 - x * x))
+    n = p.cross(w)
+    W1 = axes(mid - top, n) @ axes(d1, hinge).inverted()
+    W2 = axes(top + w * D - mid, n) @ axes(d2, hinge).inverted()
+    pose[a] = M.to_3x3().inverted() @ W1
+    pose[b] = W1.inverted() @ W2
+    return W2
+
+
+def hold(pose, W, s, along, palm):
+    """Which way her fingers point, and which way the palm of that hand faces."""
+    sx = 1 if s == 'R' else -1
+    pose['hand_' + s] = W.inverted() @ axes(along, palm) @ axes((0, 0, -1), (-sx, 0, 0)).inverted()
+
+
+def stand(pose, W, s, pitch=0, turn=0, toe=0):
+    """A foot: toes up by so many degrees, and turned out."""
+    pose['foot_' + s] = W.inverted() @ R3(pitch, 0, turn)
+    pose['toe_' + s] = R3(toe)
+
+
+def step(pose, loc, s, to, pole, pitch=0, toe=0, turn=None):
+    """An ankle where it is wanted, and the foot on the end of it: on the ground if need be, but never in it."""
+    sx = 1 if s == 'R' else -1
+    to = V(to)
+    for _ in range(3):
+        W = put(pose, loc, 'leg_' + s, to, pole)
+        stand(pose, W, s, pitch, -4 * sx if turn is None else turn, toe)
+        M = fk(pose, loc)
+        low = min(*[(M['foot_' + s] @ V(.09 * sx, y, z)).z for y, z in ((-.095, .02), (-.075, 0), (.10, 0), (.02, .115), (.09, .085))], *[(M['toe_' + s] @ V(.09 * sx, y, z)).z for y, z in ((.17, 0), (.205, .02), (.19, .05), (.15, .066))])
+        if low > -.001:
+            break
+        to.z -= low
+    return W
+
+
+def keyed(**tracks):
+    """Anything that moves, as {name: [(when, value), ...]}. A value may be a place."""
+    def at(t):
+        out = {}
+        for n, ks in tracks.items():
+            if isinstance(ks[0][1], (tuple, list, Vector)):
+                out[n] = V(*[spline([(k[0], k[1][i]) for k in ks], t, False) for i in range(3)])
+            else:
+                out[n] = spline(ks, t, False)
+        return out
+    return at
+
+
+def meet(a, b, k):
+    """A bit of both of two poses."""
+    (pa, la), (pb, lb) = a, b
+    eye = Matrix.Identity(3)
+    return {n: pa.get(n, eye).to_quaternion().slerp(pb.get(n, eye).to_quaternion(), k).to_matrix() for n in set(pa) | set(pb)}, la.lerp(lb, k)
+
+
+# -- getup: from where lunge leaves her to the first stride, in four beats. She watches it go, and then she has an idea ------------------------------
+getup_at = keyed(
+    hips=K((0, (0, .0, .125)), (.20, (0, 0, .135)), (.34, (0, -.10, .23)), (.46, (0, -.27, .41)), (.56, (0, -.31, .455)), (.66, (0, -.24, .47)), (.76, (0, -.08, .55)), (.88, (0, .02, .66)), (1, (0, .02, .76))),
+    lean=K((0, -89), (.20, -88), (.34, -74), (.46, -72), (.56, -74), (.66, -76), (.76, -68), (.88, -46), (1, -24)), roll=K((0, 0), (.56, 0), (.70, -5), (.85, 4), (1, 0)), turn=K((0, 0), (.46, 0), (.60, -9), (.72, -4), (.86, 10), (1, 13)),
+    spine=K((0, 5), (.16, 15), (.34, 16), (.50, 4), (.66, 2), (.80, -12), (1, -13)), chest=K((0, 3), (.16, 15), (.34, 17), (.50, 8), (.66, 2), (.80, -8), (1, -10)), chestz=K((0, 0), (.44, 0), (.58, -14), (.70, -6), (.86, -14), (1, -20)),
+    neck=K((0, 8), (.16, 24), (.36, 22), (.56, 24), (.70, 22), (.86, 16), (1, 9)), head=K((0, -14), (.12, 26), (.34, 28), (.50, 20), (.60, 22), (.72, 30), (.88, 26), (1, 17)), headz=K((0, 16), (.14, 0), (.44, 2), (.54, -44), (.64, -46), (.76, -6), (1, 8)), heady=K((0, 0), (.44, 0), (.56, 10), (.64, 10), (.76, 0), (1, 0)),
+    handR=K((0, (.17, .98, .07)), (.14, (.15, 1.0, .12)), (.24, (.21, .88, .10)), (.34, (.25, .50, .055)), (.40, (.25, .44, .05)), (.72, (.25, .44, .05)), (.80, (.26, .30, .30)), (.90, (.30, -.10, .58)), (1, (.28, -.20, .66))),
+    handL=K((0, (-.17, .97, .07)), (.10, (-.19, .86, .11)), (.17, (-.23, .62, .12)), (.24, (-.25, .44, .09)), (.30, (-.25, .40, .062)), (.66, (-.25, .40, .05)), (.76, (-.24, .46, .34)), (.88, (-.18, .44, .78)), (1, (-.14, .40, .92))),
+    footR=K((0, (.10, -.764, .15)), (.20, (.10, -.764, .13)), (.34, (.10, -.76, .09)), (.52, (.10, -.70, .07)), (.62, (.10, -.62, .09)), (.72, (.10, -.60, .10)), (.84, (.10, -.60, .12)), (.92, (.10, -.63, .22)), (1, (.10, -.70, .38))),
+    footL=K((0, (-.10, -.764, .15)), (.20, (-.10, -.764, .13)), (.34, (-.10, -.76, .09)), (.50, (-.10, -.70, .07)), (.58, (-.11, -.50, .15)), (.66, (-.11, -.14, .17)), (.73, (-.10, .05, .09)), (.90, (-.10, .05, .09)), (1, (-.10, .26, .36))),
+    pitchR=K((0, -156), (.40, -158), (.52, -150), (.62, -100), (.72, -70), (.84, -62), (.92, -66), (1, -74)), pitchL=K((0, -156), (.38, -158), (.50, -146), (.58, -96), (.66, -40), (.73, -2), (.90, 0), (1, -16)),
+    toeR=K((0, 0), (.52, 0), (.62, 30), (.84, 30), (.94, 8), (1, 0)),
+    flat=K((0, 0), (.20, .2), (.32, 1), (.68, 1), (.80, 0), (1, 0)))
+
+
+def getup_pose(t):
+    q = getup_at(t)
+    pose = {'hips': R3(q['lean'], q['roll'], q['turn']), 'spine': R3(q['spine']), 'chest': R3(q['chest'], 0, q['chestz']), 'neck': R3(q['neck'], 0, q['headz'] * .25), 'head': R3(q['head'], q['heady'], q['headz'])}
+    loc = q['hips'] - V(0, 0, .86)
+    for _ in range(8):
+        for s, sx in (('R', 1), ('L', -1)):
+            step(pose, loc, s, q['foot' + s], V(.12 * sx, .75, -.8 + .8 * smoothstep(.56, .74, t)), q['pitch' + s], q['toeR'] if s == 'R' else 0)
+        # she kneels on the ground, not in it
+        M = fk(pose, loc)
+        low = min((M['shin_' + s] @ V(J['shin_' + s][0])).z for s in 'RL') - .062
+        if low > -.001:
+            break
+        loc.z -= low
+    for s, sx in (('R', 1), ('L', -1)):
+        # on its way to the ground an elbow sticks out, and off it again it goes back
+        W = put(pose, loc, 'arm_' + s, q['hand' + s], V(.55 * sx, -.9, .5 - .3 * q['flat']))
+        k = q['flat']
+        free = W @ V(0, 0, -1)
+        hold(pose, W, s, free.lerp(V(-.15 * sx, 1, -.10), k), (W @ V(-sx, 0, 0)).lerp(V(0, 0, -1), k))
+    shock = math.exp(-((t - .18) / .07) ** 2)
+    pose['hat'] = R3(-26 * shock + 10 * math.sin(t * 20) * (1 - t))
+    pose['pack'] = R3(-10 * math.exp(-((t - .5) / .1) ** 2) + 8 * math.exp(-((t - .84) / .08) ** 2))
+    fly = smoothstep(.74, 1, t)
+    for s, sx in (('R', 1), ('L', -1)):
+        pose['hair_' + s] = R3(0, (20 * (1 - fly) * smoothstep(0, .3, t) - 44 * fly - 30 * smoothstep(.3, 0, t)) * sx)
+    pose['hair_B'] = R3(40 * (1 - fly) * smoothstep(0, .3, t) - 50 * fly - 30 * smoothstep(.3, 0, t))
+    return pose, loc
+
+
+sampled('getup', 4 * 60 / 184, getup_pose)
+
+# -- mount: it comes out of the heap front wheel first. Two strides alongside, left foot on the pedal, and over. All of this is as the bicycle sees it, and
+# src/actors/Bike.ts has to know as well as we do what that is up to: three beats, and it gathers speed from PULL on ------------------------------------------
+MOUNT, PULL = 3 * 60 / 184, .12
+mount_at = keyed(
+    hips=K((0, (-.37, -.16, .64)), (.13, (-.47, -.30, .68)), (.28, (-.40, -.04, .74)), (.42, (-.37, .02, .79)), (.54, (-.31, .01, .84)), (.64, (-.20, -.06, .98)), (.76, (-.09, -.18, 1.045)), (.88, (0, -.18, 1.0)), (.978, (0, -.17, .997))),
+    lean=K((0, -44), (.13, -10), (.28, -40), (.42, -44), (.56, -42), (.66, -50), (.78, -52), (.90, -36), (.978, -34)), roll=K((0, 6), (.13, -18), (.28, 4), (.45, 8), (.60, 10), (.70, 2), (.80, -10), (.90, -2), (.978, 0)), turn=K((0, -20), (.13, -26), (.28, -10), (.42, 8), (.56, -10), (.66, -6), (.80, 8), (.90, 0), (.978, 0)),
+    spine=K((0, -14), (.13, 2), (.28, -14), (.60, -16), (.978, -20)), chest=K((0, -10), (.13, 4), (.28, -10), (.978, -10)), neck=K((0, 14), (.13, 2), (.3, 18), (.978, 20)), head=K((0, 22), (.13, 4), (.3, 26), (.62, 34), (.978, 39)), headz=K((0, -14), (.13, 10), (.3, 6), (.6, 4), (.978, 0)),
+    footR=K((0, (-.24, .14, .095)), (.14, (-.24, .14, .095)), (.20, (-.30, .10, .16)), (.25, (-.33, .28, .13)), (.28, (-.33, .26, .095)), (.40, (-.33, -.20, .11)), (.46, (-.33, -.30, .34)), (.52, (-.32, .24, .30)), (.55, (-.31, .36, .10)), (.64, (-.29, -.38, .13)), (.70, (-.20, -.78, .48)), (.77, (.02, -.86, .98)), (.83, (.27, -.62, 1.06)), (.90, (.22, -.20, .80)), (.978, (.10, -.035, .58))),
+    footL=K((0, (-.56, -.16, .095)), (.06, (-.56, -.16, .095)), (.13, (-.60, -.34, .12)), (.19, (-.58, -.40, .095)), (.26, (-.56, -.52, .15)), (.34, (-.52, -.10, .28)), (.40, (-.50, .32, .15)), (.43, (-.49, .28, .095)), (.52, (-.46, -.30, .14)), (.57, (-.34, -.30, .32)), (.62, (-.17, -.05, .30)), (.66, (-.10, -.035, .25)), (.978, (-.10, -.035, .25))),
+    pitchR=K((0, 0), (.14, 0), (.22, 10), (.30, 0), (.42, -50), (.52, 0), (.60, 0), (.68, -56), (.80, -50), (.90, -20), (.978, 0)), pitchL=K((0, -6), (.13, 4), (.20, 0), (.30, -50), (.40, 8), (.46, 0), (.56, -46), (.64, -4), (.978, 0)))
+
+
+def reared(t):
+    """What the bicycle is doing while she gets hold of it: how far its front is off the ground, and how far it leans, in radians."""
+    up = .62 * math.sin(math.pi * smoothstep(0, .36, t)) ** 1.2
+    over = .50 * (1 - smoothstep(0, .22, t)) - .10 * math.sin(math.pi * smoothstep(.22, .74, t)) + .07 * math.sin(math.pi * smoothstep(.70, .978, t))
+    return up, over
+
+
+def mount_pose(k):
+    t = k * MOUNT
+    q = mount_at(t)
+    up, over = reared(t)
+    bike = Matrix.Translation((0, -.52, 0)) @ Matrix.Rotation(up, 4, 'X') @ Matrix.Rotation(over, 4, 'Y') @ Matrix.Translation((0, .52, 0))
+    pose = {'hips': R3(q['lean'], q['roll'], q['turn']), 'spine': R3(q['spine']), 'chest': R3(q['chest'], q['roll'] * .4, q['turn'] * -.5), 'neck': R3(q['neck'], 0, q['headz'] * .4), 'head': R3(q['head'], 0, q['headz'])}
+    loc = q['hips'] - V(0, 0, .86)
+    for s, sx in (('R', 1), ('L', -1)):
+        grip = bike @ V(.245 * sx, .315 - .03, .975 + .045)
+        W = put(pose, loc, 'arm_' + s, grip, V(.5 * sx, -.6, -.45))
+        hold(pose, W, s, bike.to_3x3() @ V(-.25 * sx, .75, -.62), bike.to_3x3() @ V(0, -.62, -.78))
+        step(pose, loc, s, q['foot' + s], V(.25 * sx, 1, .15), q['pitch' + s], 24 * smoothstep(-14, -40, q['pitch' + s]))
+        pose['hair_' + s] = R3(0, -(18 + 34 * smoothstep(.2, .7, t) + 10 * math.sin(t * 26)) * sx)
+    pose['hair_B'] = R3(-30 * smoothstep(.2, .6, t) - 20 + 14 * math.cos(t * 26))
+    pose['hat'] = R3(18 * math.sin(t * 15) * math.exp(-t * 1.5) + 16 * smoothstep(.5, .9, t))
+    pose['pack'] = R3(-14 * math.exp(-((t - .18) / .07) ** 2) + 10 * math.exp(-((t - .74) / .08) ** 2))
+    return meet((pose, loc), bike_pose(0), smoothstep(.84, 1, k))
+
+
+sampled('mount', MOUNT, mount_pose)
+
+
+# -- brace: one hand round a pole, and all of her at the doors already. The pole is .36 m ahead of her and a little to her right -----------------------------------
+def brace_pose(t):
+    a = TAU * t
+    b = math.sin(a)
+    pose = {'hips': R3(-16 + b, 0, 7), 'spine': R3(-8), 'chest': R3(-8 - 1.5 * b, 0, -4), 'neck': R3(8), 'head': R3(16 + b, -2, -3)}
+    loc = V(.01, -.05, -.085 + .008 * b)
+    W = put(pose, loc, 'arm_R', V(.115, .315, 1.13 + .004 * b), V(.55, -.45, -.8))
+    hold(pose, W, 'R', (-.35, 1, .05), (-1, -.35, 0))
+    W = put(pose, loc, 'arm_L', V(-.30, .02, .80 + .006 * b), V(-.5, -1, 0))
+    hold(pose, W, 'L', (.1, .35, -1), (1, 0, .1))
+    step(pose, loc, 'R', V(.10, -.30, .09), V(.1, 1, 0), -24, 24, -6)
+    step(pose, loc, 'L', V(-.10, .22, .09), V(-.1, 1, 0), 0, 0, 5)
+    pose['hat'] = R3(3 * b)
+    pose['hair_B'] = R3(12 + 3 * b)
+    return pose, loc
+
+
+sampled('brace', 1.3043, brace_pose)
+
+# -- shove: down, and out through whatever is in the way, both hands first. They part it like water -------------------------------------------------------------
+shove_at = keyed(
+    hips=K((0, (.01, -.05, .775)), (.20, (0, -.13, .66)), (.38, (0, .0, .76)), (.60, (0, .04, .90)), (.82, (0, .02, .86)), (1, (0, 0, .82))), lean=K((0, -16), (.20, -26), (.40, -44), (.62, -40), (.84, -24), (1, -14)), turn=K((0, 7), (.2, 14), (.45, -8), (.7, -12), (1, 12)),
+    spine=K((0, -8), (.2, -14), (.45, -10), (.7, -4), (1, -12)), chest=K((0, -8), (.2, -12), (.45, -6), (.7, 4), (1, -9)), neck=K((0, 8), (.2, 14), (.45, 12), (.7, 2), (1, 8)), head=K((0, 16), (.2, 28), (.42, 20), (.64, 30), (1, 16)), headz=K((0, -3), (.45, 0), (1, 6)),
+    handR=K((0, (.115, .315, 1.13)), (.20, (.13, .27, 1.04)), (.28, (.14, .34, 1.06)), (.42, (.09, .74, 1.08)), (.54, (.20, .74, 1.14)), (.70, (.52, .44, 1.14)), (.84, (.46, .02, .98)), (1, (.30, -.20, .86))),
+    handL=K((0, (-.30, .02, .80)), (.20, (-.24, -.06, .84)), (.42, (-.09, .72, 1.04)), (.54, (-.20, .74, 1.12)), (.70, (-.52, .46, 1.12)), (.84, (-.44, .20, .98)), (1, (-.22, .30, .96))),
+    footR=K((0, (.10, -.30, .125)), (.22, (.10, -.30, .13)), (.38, (.10, -.50, .20)), (.56, (.10, -.66, .42)), (.78, (.10, -.34, .52)), (1, (.10, .20, .40))), footL=K((0, (-.10, .22, .095)), (.22, (-.10, .22, .095)), (.40, (-.10, .36, .32)), (.58, (-.10, .36, .46)), (.80, (-.10, .20, .18)), (1, (-.10, -.22, .11))),
+    pitchR=K((0, -22), (.25, -34), (.45, -62), (.75, -50), (1, -6)), pitchL=K((0, 0), (.25, 0), (.5, 4), (.8, 6), (1, -20)))
+
+
+def shove_pose(t):
+    q = shove_at(t)
+    pose = {'hips': R3(q['lean'], 0, q['turn']), 'spine': R3(q['spine'], 0, -q['turn'] * .5), 'chest': R3(q['chest'], 0, -q['turn'] * .5), 'neck': R3(q['neck']), 'head': R3(q['head'], 0, q['headz'])}
+    loc = q['hips'] - V(0, 0, .86)
+    out = smoothstep(.46, .62, t) * smoothstep(1, .84, t)
+    for s, sx in (('R', 1), ('L', -1)):
+        W = put(pose, loc, 'arm_' + s, q['hand' + s], V(.7 * sx, -.5, -.6))
+        flat = smoothstep(.24, .40, t) * smoothstep(1, .82, t)
+        free = W @ V(0, 0, -1)
+        hold(pose, W, s, free.lerp(V(-.4 * sx * (1 - out), .45, 1).lerp(V(.3 * sx, .9, .3), out), flat), (W @ V(-sx, 0, 0)).lerp(V(0, 1, -.3).lerp(V(sx, .1, -.2), out), flat))
+        step(pose, loc, s, q['foot' + s], V(.10 * sx, 1, .1), q['pitch' + s], 24 * smoothstep(-12, -30, q['pitch' + s]))
+        pose['hair_' + s] = R3(0, -(50 * smoothstep(.25, .6, t)) * sx)
+    pose['hair_B'] = R3(12 - 66 * smoothstep(.25, .6, t))
+    pose['hat'] = R3(-14 * smoothstep(0, .2, t) * smoothstep(.45, .2, t) + 26 * math.exp(-((t - .55) / .16) ** 2))
+    pose['pack'] = R3(-8 * math.exp(-((t - .2) / .1) ** 2) + 14 * math.exp(-((t - .55) / .14) ** 2))
+    return pose, loc
+
+
+sampled('shove', 2 * 60 / 184, shove_pose)
+
 if not arg('noexport'):
     export('runner.glb', [rig, body, bag, wrap], animations=True)
 
@@ -770,15 +992,37 @@ if out:
         preview(os.path.join(out, 'runner_face.png'), (.3, -3.2, 1.52), (.3, 0, 1.50), lens=120, res=(1000, 620))
         bpy.data.objects.remove(o1)
         bpy.data.objects.remove(o2)
+    def bicycle(up, over):
+        """Hers, or as much of it as she has to hold on to."""
+        P = MB()
+        for y in (-.52, .60):
+            P.tube([(0, y + math.cos(TAU * i / 20) * .34, .34 + math.sin(TAU * i / 20) * .34) for i in range(20)], .014, 5, 'ink', closed=True)
+        P.tube([(-.285, .285, .962), (-.20, .36, .985), (.20, .36, .985), (.285, .285, .962)], .016, 6, 'pale')
+        P.tube([(0, .36, .98), (0, .43, .80), (0, .25, .50), (0, .02, .30), (0, -.21, .72), (0, -.26, .88)], .022, 6, 'blue')
+        P.tube([(0, .43, .74), (0, .60, .34)], .016, 5, 'blue')
+        P.tube([(0, .02, .30), (0, -.52, .34), (0, -.21, .72)], .012, 5, 'blue')
+        P.bbox((-.08, -.39, .88), (.08, -.13, .93), 'ink')
+        for sx, z in ((1, .465), (-1, .135)):
+            P.bbox((.10 * sx - .04, -.02, z - .01), (.10 * sx + .04, .06, z + .01), 'ink')
+        return P.obj('bicycle'), Matrix.Translation((0, -.52, 0)) @ Matrix.Rotation(up, 4, 'X') @ Matrix.Rotation(over, 4, 'Y') @ Matrix.Translation((0, .52, 0))
+
+    # so many pictures of each, seen from her right, and from as far round to the front as --round says
     rows = [c for c in CLIPS if not which or c[0] in which]
     made = []
+    shots, turn = int(arg('frames', 8)), float(arg('round', 0))
+    wide = 1.2 * shots
     for r, (name, act, frames, sec) in enumerate(rows):
-        for k in range(8):
-            f = frames * k / (8 if name in ('run', 'slide', 'idle', 'bike', 'push', 'trudge', 'weary', 'type') else 7)
-            made.append(snap(act, f, (0, k * 1.15, -r * 2.0)))
+        for k in range(shots):
+            f = frames * k / (shots if name in ('run', 'slide', 'idle', 'bike', 'push', 'trudge', 'weary', 'type', 'brace') else shots - 1)
+            off = (0, k * 1.15, -r * 2.0)
+            made.append(snap(act, f, off, -turn))
+            if name == 'mount':
+                o, lean = bicycle(*reared(f / frames * MOUNT))
+                o.matrix_world = Matrix.Translation(off) @ Matrix.Rotation(math.radians(-turn), 4, 'Z') @ lean
     if rows:
         h = len(rows) * 2.0
-        preview(os.path.join(out, 'runner_clips.png'), (20, 4.0, 1.0 - h / 2 + 1.0), (0, 4.0, 1.0 - h / 2 + 1.0), ortho=9.6, res=(1500, int(1500 * h / 9.6)))
+        mid, high = wide / 2 - .8, 2.0 - h / 2
+        preview(os.path.join(out, 'runner_clips%s.png' % (round(turn) or '')), (20, mid, high), (0, mid, high), ortho=wide, res=(1900, int(1900 * h / wide)))
     if rows and arg('above'):
         # the same again as a bird would see them, head towards the top of the page
         for i, o in enumerate(made):

@@ -50,6 +50,9 @@ export interface Zone extends Omit<LevelSpec, 'script'> {
 const flat = () => 0;
 const STAIR: Stair = { at: 48, run: 10, drop: 4.8 };
 
+/** Where she comes by her bicycle: metres before the leg begins, and to the right of the middle of the road. */
+export const MOUNT = { from: -6.5, x: 3.1 };
+
 /** Curves the world a little so no two stretches feel the same. */
 const wander = (s: number, a: number, b: number) => {
   U.uBend.value.x = Math.sin(s * 0.0085 + 0.6) * a;
@@ -106,7 +109,10 @@ export const ZONES: Record<ZoneId, Zone> = {
     // now there are lanes: one thing to go round, with time to look at it, and then another
     script: (day) => (day > 1 ? undefined : [[0.3, null, 'trike', null, 2], [2.1, null, null, 'van', 1]]),
     setup(g, rng, len) {
-      streetScenery(g.stage, rng, len);
+      streetScenery(g.stage, rng, len, { bare: [MOUNT.from - 7, MOUNT.from + 5] });
+      // hers stood at the near end of these. They go from the road right up to the wall, and nobody has ever got one out without the rest noticing
+      g.parked = Array.from({ length: 7 }, (_, i) =>
+        g.stage.place(`bike_${'abc'[(i * 2 + 1) % 3]}`, MOUNT.from + 0.12 * Math.sin(i * 2.4), MOUNT.x + 0.52 + i * 0.52, { y: i ? 0.14 : 0, ry: 0.07 * Math.sin(i * 3.7), rz: -0.11 }, 'solid', true));
       const bus = g.stage.place('bus', 90, 2.3, {}, 'solid', true);
       g.vehicles = [bus];
       return (dt, s) => {

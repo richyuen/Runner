@@ -1,4 +1,5 @@
 import { Cat } from './actors/Cat';
+import { Hand } from './actors/Hand';
 import { Engine } from './audio/Engine';
 import { Input } from './core/Input';
 import { Game } from './game/Game';
@@ -11,8 +12,8 @@ import { Hud } from './ui/Hud';
 /** Changes whenever a model does; see vite.config.ts. */
 declare const __MODELS__: string;
 
-/** What she does not need until after work. It can come while she is on her way there. */
-const LATER = ['evening', 'staff', 'home'];
+/** What she does not need until she gets to work, or until after that. It can come while she is on her way there. */
+const LATER = ['arrive', 'evening', 'staff', 'home'];
 
 const wait = document.getElementById('wait')!;
 
@@ -24,13 +25,13 @@ async function start() {
   const at = (kit: string) => `${base}${kit}.glb?${__MODELS__}`;
   // the words come with the picture, not after it (and if they never do, the game can be played without)
   const fonts = Promise.all(['Anton', 'Huangyou'].map((f) => document.fonts.load(`20px ${f}`))).catch(() => {});
-  const [rig] = await Promise.all([assets.rig(at('runner')), ...['face', 'street', 'people', 'transit', 'office', 'side', 'cuts'].map((k) => assets.kit(at(k))), fonts]);
+  const [rig, hand] = await Promise.all([assets.rig(at('runner')), assets.rig(at('hand')), ...['face', 'street', 'people', 'transit', 'office', 'side', 'cuts'].map((k) => assets.kit(at(k))), fonts]);
 
   const audio = new Engine();
   audio.prepare();
   const input = new Input(canvas);
   const hud = new Hud(document.getElementById('ui')!);
-  const game = new Game(assets, rig, pipe, hud, audio, input);
+  const game = new Game(assets, rig, new Hand(hand), pipe, hud, audio, input);
 
   const fit = () => {
     pipe.resize(innerWidth, innerHeight, devicePixelRatio);
@@ -43,8 +44,8 @@ async function start() {
     if (document.hidden && (game.state === 'run' || game.state === 'cut')) game.setPaused(true);
     audio.hidden(document.hidden);
   });
-  // give the browser a breath between places, so the loading screen keeps moving
-  for (const _ of game.warm()) await new Promise((r) => setTimeout(r));
+  // give the browser a frame between places, so the loading screen keeps moving. A page that nobody is looking at does not get any
+  for (const _ of game.warm()) await new Promise((r) => (requestAnimationFrame(r), setTimeout(r, 50)));
   game.toTitle();
 
   const q = new URLSearchParams(location.search);
@@ -56,7 +57,12 @@ async function start() {
   rest.catch((e: unknown) => console.warn(e));
   if (q.has('evening')) await rest;
   if (import.meta.env.DEV || q.has('dev')) hooks(game, q);
-  if (!q.has('manual')) {
+  const open = () => {
+    wait.remove();
+    Object.assign(window, { __ready: true });
+  };
+  if (q.has('manual')) open();
+  else {
     const governor = new Governor(pipe, fit);
     let last = performance.now();
     const loop = (t: number) => {
@@ -67,11 +73,12 @@ async function start() {
       governor.frame(dt);
       game.draw();
       requestAnimationFrame(loop);
+      // the curtain opens on the title, and not on the last thing that was tried out behind it
+      if (wait.isConnected && ++drawn === 3) open();
     };
+    let drawn = 0;
     requestAnimationFrame(loop);
   }
-  wait.remove();
-  Object.assign(window, { __ready: true });
 }
 
 /** Ways in for tools/playtest: `?dev&zone=train&day=3&auto` and so on. */

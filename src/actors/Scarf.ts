@@ -17,6 +17,7 @@ export class Scarf {
   private pos: Float32Array;
   private nor: Float32Array;
   private anchorPrev = new THREE.Vector3();
+  private moved = new THREE.Vector3();
   private t = 0;
   private acc = 0;
   private started = false;
@@ -66,12 +67,13 @@ export class Scarf {
       this.anchorPrev.copy(anchor);
       this.started = true;
     }
-    // forward travel is not motion as far as the chain is concerned
-    const dz = anchor.z - this.anchorPrev.z;
+    // forward travel is not motion as far as the chain is concerned, and nor is being put somewhere else in no time at all
+    const d = this.moved.subVectors(anchor, this.anchorPrev);
+    if (dt > 0) d.x = d.y = 0;
     for (let k = 0; k < 2; k++)
       for (let i = 0; i < N; i++) {
-        this.p[k]![i]!.z += dz;
-        this.q[k]![i]!.z += dz;
+        this.p[k]![i]!.add(d);
+        this.q[k]![i]!.add(d);
       }
     this.anchorPrev.copy(anchor);
     const h = 1 / 120;
