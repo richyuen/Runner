@@ -16,7 +16,9 @@ export interface Placed {
   rx: number;
   rz: number;
   scale: number;
+  /** Taller than it is wide, and longer. */
   sy: number;
+  sz: number;
   /** x: seed 0..1, y: crowd lean / wind hinge, z: darken, w: free */
   inst: [number, number, number, number];
   hidden: boolean;
@@ -104,7 +106,7 @@ export class Track {
     _q.setFromEuler(_e);
     _p.set(p.x, p.y, -p.s);
     const k = p.hidden ? 0 : p.scale;
-    _s.set(k, k * p.sy, k);
+    _s.set(k, k * p.sy, k * p.sz);
     _m.compose(_p, _q, _s).toArray(this.mats, p.i * 16);
     this.insts.set(p.inst, p.i * 4);
     this.dirty = true;
@@ -196,6 +198,7 @@ export interface PlaceOpts {
   rz?: number;
   scale?: number;
   sy?: number;
+  sz?: number;
   inst?: [number, number, number, number];
 }
 
@@ -238,7 +241,7 @@ export class Stage {
       this.tracks.set(key, t);
     }
     const p: Placed = {
-      s, x, y: o.y ?? 0, ry: o.ry ?? 0, rx: o.rx ?? 0, rz: o.rz ?? 0, scale: o.scale ?? 1, sy: o.sy ?? 1,
+      s, x, y: o.y ?? 0, ry: o.ry ?? 0, rx: o.rx ?? 0, rz: o.rz ?? 0, scale: o.scale ?? 1, sy: o.sy ?? 1, sz: o.sz ?? 1,
       inst: o.inst ?? [this.rand() * 0.99, 1, 0, 0], hidden: false, track: t, i: 0,
     };
     t.items.push(p);

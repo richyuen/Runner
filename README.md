@@ -2,13 +2,13 @@
 
 It is 8:59:30 and work starts at nine. An endless commute in ink and orange, for the browser.
 
-![Eighteen moments from the game: the title, brushing her teeth, jumping down the stairwell, running over parked cars in the street, a bike, a bus, the station, the train, across the desks in the office, pulling a bicycle out from among the others, jumping down the steps to the metro, crossing the square in front of the office with the shade at her heels, pushing the day's paper up a hill, walking home under houses that lean over to look, a cat with its paw on her cheek, rain, snow, and arriving late](docs/shots.jpg)
+![Eighteen moments from the game: the title, brushing her teeth, jumping down the stairwell, running over parked cars in the street, a bike, over the roofs of the traffic, the station, the train, across the desks in the office, pulling a bicycle out from among the others, shooting out of the hatch in the roof of a bus, crossing the square in front of the office with the shade at her heels, pushing the day's paper up a hill, walking home under houses that lean over to look, a cat with its paw on her cheek, rain, snow, and arriving late](docs/shots.jpg)
 
 The look, the pace and the story come from [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, quick cuts from one part of the way to the next and drums at 184 beats a minute on the way to work, and less than half that speed once she is there. No footage, drawings or music from it are used: everything here was made for the game.
 
 ## Play
 
-**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. The first visit loads a little over 4 MB before you can start, and another 1.7 MB while you play.
+**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. The first visit loads about 4.4 MB before you can start, and another 1.6 MB while you play.
 
 To run it on your own computer you need [Node](https://nodejs.org) 20.19 or newer. The models are already built, so you do not need Blender.
 
@@ -35,9 +35,10 @@ Calm mode takes out the flashes, most of the camera shake and the sweep round he
 - **Little alarm clocks** are worth a quarter of a second each. They also trace the safe way through.
 - **Coffee** gives you a few seconds of going straight through everything.
 - **Close shaves**, late jumps and bouncing off taxis score extra and build your multiplier, up to x9. Getting hit resets it.
-- **Each day** is six legs: street, bike, bus, station, train, office. Finishing a leg buys time. Every day is faster, gives you less time back, and has its own weather.
-- **Between the legs** you see how she gets from one to the next. The bus leaves without her, so she helps herself to somebody's bicycle. She jumps off that and onto a bus, gets out at the metro, takes all the steps down to it at once, slips in as the doors close, runs the last of it up the stairs and across the square, and once she is past all the desks she dives for the time clock. The longest of these takes three seconds on the first day, and less after that. The clock stands still meanwhile, and a tap or any key skips it.
-- **The view changes** from leg to leg. On the bike, the bus and the train you are behind her, with three lanes to choose from. The camera comes round from her face as the leg begins, and from then on it stays at one height and never cuts away, whatever she jumps or ducks. The street, the station and the office are seen from the side, as they are in the film, and there the only way is forwards: over things, under them, or along the top. Cars, benches, news-stands, desks and cabinets all bear her weight.
+- **Each day** is six legs: street, bike, over the roofs of the traffic, station, train, office. Finishing a leg buys time. Every day is faster, gives you less time back, and has its own weather.
+- **Between the legs** you see how she gets from one to the next. The bus leaves without her, so she helps herself to somebody's bicycle. She jumps off that and onto a bus, which is stuck like everything else in the street, so she leaves it again by the hatch in the roof. From the last roof she leaps straight down the steps to the metro, slips in as the doors close, runs the last of it up the stairs and across the square, and once she is past all the desks she dives for the time clock. The longest of these takes a little over three seconds on the first day, and less after that. The clock stands still meanwhile, and a tap or any key skips it.
+- **The view changes** from leg to leg. On the bike, on the roofs and on the train you are behind her, with three lanes to choose from. The camera comes round from her face as the leg begins, and from then on it stays at one height and never cuts away, whatever she jumps or ducks. The street, the station and the office are seen from the side, as they are in the film, and there the only way is forwards: over things, under them, or along the top. Cars, benches, news-stands, desks and cabinets all bear her weight.
+- **Up on the roofs** it also matters what is missing. Here and there the queue leaves a gap, or there is a taxi where a bus should be. Running off the edge costs seconds, but jump onto the taxi and it bounces you back up.
 - **The first day** is for finding your feet. It runs slower, leaves more room between things, takes less off the clock for a mistake, and says what to do and when. Until a move has worked, the world waits for you to make it. From the second day on there are no hints, and the rest of the help fades bit by bit.
 - **After work** comes the evening: what the day was like, the way home, and who is waiting there. The first time you see all of it, which takes about half a minute. Later evenings are a few scenes long, and never the same two days running. Tap or press space for the next scene, and twice to go straight to the next morning.
 
@@ -53,7 +54,7 @@ To host a copy somewhere else:
 npm run build
 ```
 
-That writes about 20 MB of static files to `dist/`. They work from any folder on any web host.
+That writes about 21 MB of static files to `dist/`. They work from any folder on any web host.
 
 ## How it is made
 
@@ -91,7 +92,7 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 | `node tools/playtest/controls.mjs` | whether every key, swipe, button and menu works, and skipping and pausing in the evening |
 | `node tools/playtest/speed.mjs "go&seed=5" 45` | real-time frame rate, and where any hitches are |
 | `node tools/playtest/camera.mjs` | whether the camera ever jumps or goes inside something and, from the side, how long you get to see what is coming on a page of any shape |
-| `node tools/playtest/links.mjs` | whether what happens between the legs runs smoothly into the next one with her in the picture, and can be skipped at any moment |
+| `node tools/playtest/links.mjs` | whether what happens between the legs runs smoothly into the next one with her in the picture and clear of the clock, and can be skipped at any moment |
 | `node tools/playtest/cat.mjs` | whether the cat moves smoothly, and really rests on her when it is on top of her |
 | `node tools/playtest/days.mjs 8 10` | how far players of every standard would get, from perfect to fast asleep |
 | `node tools/playtest/hints.mjs` | whether the first day's hints can be trusted: it does what they say and nothing else |

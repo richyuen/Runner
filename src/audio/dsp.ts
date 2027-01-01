@@ -148,7 +148,7 @@ export function room(seconds: number, dark: number): [Wave, Wave] {
 }
 
 export type Instrument =
-  | 'kick' | 'taiko' | 'drum' | 'snare' | 'clap' | 'wood' | 'tock' | 'hat' | 'open' | 'clank' | 'bass' | 'pluck' | 'hipluck' | 'stab' | 'type' | 'ratchet' | 'heart' | 'ding'
+  | 'kick' | 'taiko' | 'drum' | 'snare' | 'clap' | 'wood' | 'tock' | 'hat' | 'open' | 'clank' | 'bass' | 'pluck' | 'hipluck' | 'stab' | 'honk' | 'type' | 'ratchet' | 'heart' | 'ding'
   | 'cymbal' | 'gong' | 'impact' | 'riser' | 'drone' | 'strings' | 'hum' | 'keys';
 
 /** What the drummer, and everyone else, has to hand. */
@@ -187,6 +187,8 @@ export const INSTRUMENTS: Record<Instrument, () => Wave> = {
     });
     return level(drive(filter(raw, 'lp', (t) => 500 + 4200 * exp(-t * 15), 1.1), 1.7), 0.9);
   },
+  // a taxi, and it has had enough: two notes that were never meant to go together
+  honk: () => level(drive(filter(make(0.3, (t) => [146.83, 174.61].reduce((v, f) => v + saw(f * t) + 0.6 * saw(f * 1.004 * t), 0) * min(1, t * 90) * min(1, (0.3 - t) * 30)), 'bp', 880, 0.6), 1.5), 0.8),
   type: () => level(mix([filter(hiss(0.03, (t) => exp(-t * 190)), 'bp', 3300, 1.4), 1], [struck(0.04, [[410, 0.8, 120], [1230, 0.5, 170]]), 0.8], [filter(hiss(0.03, (t) => exp(-t * 260)), 'bp', 5200, 2), 0.7, 0.021]), 0.8),
   ratchet: () => level(filter(hiss(0.02, (t) => exp(-t * 380)), 'bp', 5200, 2.2), 0.6),
   heart: () => level(drive(mix([sweep(0.3, (t) => 41 + 38 * exp(-t * 30), (t) => exp(-t * 14)), 1], [sweep(0.3, (t) => 38 + 30 * exp(-t * 30), (t) => exp(-t * 14)), 0.72, 0.17]), 2), 0.95),
@@ -308,6 +310,18 @@ export const EFFECTS: Record<string, () => Wave> = {
     [filter(hiss(0.62, (t) => min(1, t * 20) * exp(-t * 4)), 'lp', 420), 1.3]), 0.7, 0.05),
   // air, and then both halves of a door
   hiss: () => level(mix([filter(hiss(0.5, (t) => min(1, t * 160) * exp(-t * 8)), 'hp', 2600), 1], [thud(0.2, 150, 18), 0.8, 0.13], [INSTRUMENTS.clank(), 0.3, 0.14]), 0.8),
+  // her feet on the roof of a bus, and there is nothing much under that but other people
+  tin: () => level(drive(mix([struck(0.2, [[92, 1, 20], [171, 0.8, 26], [259, 0.5, 33], [548, 0.3, 52], [1130, 0.14, 80]]), 1], [filter(hiss(0.05, (t) => exp(-t * 105)), 'bp', 1500, 0.8), 0.6]), 1.4), 0.7),
+  // a lid that has not been opened since they built it. It goes as far as it will go, and then it has to stop
+  hatch: () => level(drive(mix(
+    [thud(0.4, 165, 11), 1.1], [struck(0.7, [[207, 0.8, 9], [413, 0.7, 11], [897, 0.45, 15], [1723, 0.3, 21], [2890, 0.18, 30]]), 0.8], [filter(hiss(0.09, (t) => exp(-t * 50)), 'bp', 1900, 0.8), 1],
+    [struck(0.6, [[184, 1, 9], [389, 0.7, 12], [811, 0.45, 17], [1607, 0.2, 24]]), 0.7, 0.15], [INSTRUMENTS.clank(), 0.4, 0.152], [thud(0.25, 120, 15), 0.6, 0.15]), 1.8), 0.97),
+  // pigeons, all at once, and not two of them in time
+  flap: () => level(filter(make(1.3, (t) => {
+    let v = 0;
+    for (const [rate, at, g] of [[14.5, 0, 1], [13.1, 0.03, 0.8], [15.8, 0.07, 0.8], [12.2, 0.11, 0.6]] as const) if (t > at) v += g * pow(abs(sin(Math.PI * rate * (t - at))), 4) * exp(-(t - at) * 2.9) * min(1, (t - at) * 60);
+    return noise() * v;
+  }), 'bp', (t) => 1250 + 900 * exp(-t * 4), 0.8), 0.7, 0.08),
   // seven bicycles, one after another, and every one of them has a bell
   clatter: () => level(drive(mix(
     [thud(0.3, 170, 13), 0.8], [INSTRUMENTS.clank(), 0.8], [filter(hiss(0.1, (t) => exp(-t * 40)), 'hp', 2400), 0.5],

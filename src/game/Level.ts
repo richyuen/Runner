@@ -62,6 +62,8 @@ export interface LevelSpec {
   fill: number;
   /** Fill the space between rows with people wherever she has no business being. */
   pack?: boolean;
+  /** How much more often than elsewhere there is something to leap over in her own lane, 0..1 */
+  leaps?: number;
 }
 
 export interface Level {
@@ -70,6 +72,9 @@ export interface Level {
   pickups: Pickup[];
   path: Step[];
 }
+
+/** The shortest thing there is that can stand between two holes, and that she can run along the top of. */
+export const SHORTEST = 5.3;
 
 /** Movers set off when she is this close, so they always meet her where the generator meant them to. */
 const WAKE = 62;
@@ -112,6 +117,9 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
   const across = { jump: pool((k) => k.way === 'jump' && !k.move), slide: pool((k) => k.way === 'slide' && k.span) };
   /** How far along each lane is already taken. */
   const busy = [0, 0, 0];
+  /** And where there was last nothing to stand on in it. */
+  const edge = [-99, -99, -99];
+  const fits = (k: Kind, near: number, lane: number) => !k.deep || near > edge[lane]! + SHORTEST;
   const xOf = (lane: number) => (lane - 1) * spec.spacing;
 
   const put = (name: KindName, s: number, lane: number) => {
@@ -130,6 +138,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     // how much road goes by while she gets from one end of it to the other
     const pass = (2 * kind.l * speed) / (speed + (kind.move ?? 0));
     for (let l = 0; l < 3; l++) if (l === lane || kind.span === 'full') busy[l] = Math.max(busy[l]!, s - kind.l + pass);
+    if (kind.deep) edge[lane] = s + kind.l;
   };
   const tick = (s: number, lane: number, y: number, coffee = false) => {
     const prop = stage.place(coffee ? 'coffee' : 'tick', s, xOf(lane), { y: y + ground(s), scale: coffee ? 1.35 : 1.05, inst: [0.5, 0, 0, 0] }, 'solid', true);
@@ -164,7 +173,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     const cells = [a, b, c];
     const full = cells.find((k) => k && (KINDS[k] as Kind).span === 'full');
     if (full) put(full, s, 1);
-    else cells.forEach((k, l) => k && put(k, s, l));
+    else cells.forEach((k, l) => k && put(k, k === 'r_hole' ? s + KINDS[k].l - 0.6 : s, l));
     const k = full ?? cells[to];
     const way = k ? KINDS[k].way : null;
     trail(prev, s, to, way);
@@ -194,7 +203,7 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
         const k = rng.weighted(set);
         const free = Math.max(prev + 2.4, ...busy.map((b) => b + 0.6));
         if ((KINDS[k] as Kind).span === 'full') put(k, s, 1);
-        else for (let l = 0; l < 3; l++) put(way === 'jump' ? rng.weighted(set) : k, s, l);
+        else for (let l = 0; l < 3; l++) put(way === 'jump' ? rng.weighted(set.filter(([n]) => fits(KINDS[n], s - KINDS[n].l, l))) : k, s, l);
         lane = clamp(lane + (rng.chance(0.4) ? rng.int(-1, 1) : 0), 0, 2);
         if (rng.chance(0.6 + 0.4 * easy)) trail(prev, s, lane, way);
         path.push({ s, lane, open: free, way });
@@ -213,20 +222,21 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
     // a sidestep and a leap in one breath is for later on, and so is finding out what taxis are good for
     const both = to === lane || !rng.chance(easy);
     const r = both ? rng.next() : 1;
-    const act: Exclude<Way, 'ride'> | null = r < 0.22 && pools.jump.length ? 'jump' : r < 0.36 && pools.slide.length ? 'slide' : r < 0.47 && day > 1 && pools.bounce.length ? 'bounce' : null;
+    const { leaps = 0 } = spec;
+    const act: Exclude<Way, 'ride'> | null = r < 0.22 + leaps && pools.jump.length ? 'jump' : r < 0.36 + leaps && pools.slide.length ? 'slide' : r < 0.47 + leaps && day > 1 && pools.bounce.length ? 'bounce' : null;
     const from = Math.max(prev + 2.4, busy[to]! + 0.6);
     const fill = clamp(spec.fill * (1 - 0.35 * easy) + hard * 0.25);
     for (let l = 0; l < 3; l++) {
       if (busy[l]! > s - 2) continue;
       if (l === to) {
-        if (act) put(rng.weighted(pools[act]), s, l);
+        if (act) put(rng.weighted(pools[act].filter(([n]) => fits(KINDS[n], s - KINDS[n].l, l))), s, l);
         continue;
       }
       // the lane she is leaving is always filled, or there would be no reason to go
       if (l !== lane && !rng.chance(fill)) continue;
       const q = rng.next();
       const way: Exclude<Way, 'ride'> = q < 0.62 || (l === lane && to !== lane) ? 'block' : q < 0.76 && pools.jump.length ? 'jump' : q < 0.86 && pools.slide.length ? 'slide' : pools.bounce.length ? 'bounce' : 'block';
-      const list = pools[way].filter(([k]) => s + (KINDS[k] as Kind).l * 2 < end);
+      const list = pools[way].filter(([k]) => s + KINDS[k].l * 2 < end && fits(KINDS[k], s - 0.6, l));
       if (!list.length) continue;
       const k = rng.weighted(list);
       const long = (KINDS[k] as Kind).l;

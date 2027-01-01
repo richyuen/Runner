@@ -150,14 +150,15 @@ function openings([left = 0, top = 0, right = 0, bottom = 0]) {
       const at = g.hero.faces.plain.localToWorld(g.hero.root.position.clone().set(0, 1.45, 0));
       const ahead = g.hero.faces.plain.localToWorld(g.hero.root.position.clone().set(0, 1.45, -1)).sub(at).normalize();
       if (g.rig.cam.position.clone().sub(at).normalize().dot(ahead) < -0.5) continue;
-      const close = /bus|train/.test(zone) && i <= 20;
-      if (close) {
+      const first = i <= 20;
+      // the train begins with her face, and everywhere else it is all of her
+      if (first && zone === 'train') {
         const wide = face[2] - face[0];
         if (wide < Math.min(innerWidth, innerHeight) * 0.1) wrong.push(`${zone}: her face is only ${Math.round(wide)} px wide`);
         const out = Math.max(left - face[0], top - face[1], face[2] - innerWidth + right, face[3] - innerHeight + bottom);
         if (out > 0) wrong.push(`${zone}: her face, ${Math.round(out)} px off the page`);
       }
-      for (const sel of ['.slam .glyph', '.slam .word', ...(close ? ['.clock', '.where', '.points'] : [])]) {
+      for (const sel of ['.slam .glyph', '.slam .word', ...(first ? ['.clock', '.where', '.points'] : [])]) {
         const e = g.hud.el.querySelector(sel);
         if (sel.startsWith('.slam') && getComputedStyle(slam).opacity < 0.2) continue;
         const r = e.getBoundingClientRect();

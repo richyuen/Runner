@@ -18,6 +18,25 @@ const CATCH = 0.26;
 /** She may be this late for a leap from the end of a roof. */
 const COYOTE = 0.1;
 
+/** Less than this far short of the other side, and there is no room to come down on anything: she gets hold of the edge instead. */
+const ROOM = 3.2;
+/** How far above where she fell from she comes up again, off something that gives. */
+const SPRING = 0.95;
+
+/** The way down between two roofs and up again on the far side, by how far along it she is. */
+interface Plunge {
+  from: number;
+  /** Where she gets to the bottom of it. */
+  low: number;
+  to: number;
+  /** Where she started from, and how steep that was. */
+  y: number;
+  steep: number;
+  deep: number;
+  /** How far up from the bottom she is thrown, or nothing if she has to climb. */
+  spring: number;
+}
+
 /** What there is to run along the top of, and what hangs over it. Heights are metres above the ground. */
 export interface Terrain {
   /** The highest thing she could be standing on at `s` that is no higher than `y`. */
@@ -63,6 +82,9 @@ export class Player {
   private edge = 0;
   /** In the air because the ground stopped, not because she jumped. */
   fell = false;
+  /** Where there are lanes: whether there is nothing to come down on here. */
+  hollow: ((s: number, x: number) => boolean) | null = null;
+  private plunge: Plunge | null = null;
   private want: 'up' | 'down' | null = null;
   private wantT = 0;
 
@@ -70,12 +92,15 @@ export class Player {
   onLand: (hard: number) => void = () => {};
   onSlide: () => void = () => {};
   onLane: (dir: number) => void = () => {};
+  /** At the bottom of a gap between two roofs: thrown back up, or hanging on to the edge. */
+  onDeep: (thrown: boolean) => void = () => {};
 
   reset(spacing: number, cruise: number, terrain: Terrain | null = null) {
     this.terrain = terrain;
     this.jumpH = terrain ? LEAP : 1.52;
     this.haul = this.edge = 0;
     this.fell = false;
+    this.hollow = this.plunge = null;
     this.s = this.prevS = 0;
     this.lane = this.fromLane = 1;
     this.x = this.vx = this.y = this.vy = 0;
@@ -107,8 +132,14 @@ export class Player {
     return this.haul > 0;
   }
 
+  /** Between two roofs: on her way down, or back up. */
+  get sunk(): 'down' | 'thrown' | 'climbing' | null {
+    const q = this.plunge;
+    return !q ? null : this.s < q.low ? 'down' : q.spring ? 'thrown' : 'climbing';
+  }
+
   move(dir: number) {
-    if (this.terrain) return;
+    if (this.terrain || (this.plunge && this.y < 0.1)) return;
     const to = clamp(this.lane + dir, 0, 2);
     if (to === this.lane) return;
     this.fromLane = this.lane;
@@ -159,10 +190,30 @@ export class Player {
     this.sliding = this.airT = this.edge = 0;
   }
 
+  /**
+   * Nothing under her feet. Down she goes, and up again on the other side, at `to`: off the top of whatever is standing
+   * `deep` metres down, or if there is no room for that, by her hands. It goes by where she is and not by the time, so that
+   * however slow she has become, it gets her there.
+   */
+  fall(to: number, deep: number) {
+    const far = Math.max(0.6, to - this.s);
+    const g = (8 * this.jumpH) / (this.airTime * this.airTime);
+    const spring = deep < 2 && far > ROOM;
+    const down = spring ? deep : Math.min(1.05, 0.2 + far * 0.24);
+    const time = (Math.sqrt(Math.max(0, this.vy * this.vy + 2 * g * (down + this.y))) + this.vy) / g;
+    const low = spring ? clamp(this.speed * time, 0.9, far * 0.45) : far * 0.62;
+    this.plunge = { from: this.s, low: this.s + low, to: this.s + far, y: this.y, steep: clamp(-this.vy / 12) * 0.7, deep: down, spring: spring ? down + SPRING : 0 };
+    this.grounded = this.bounced = false;
+    this.fell = true;
+    this.sliding = this.airT = this.edge = 0;
+    this.airTime = clamp(time, 0.16, 0.5);
+  }
+
   jump(k: number, bounce = false) {
     this.airTime = this.terrain ? leapTimeAt(this.cruise) : airTimeAt(this.cruise) * (bounce ? 1.12 : 1);
     this.haul = this.edge = 0;
     this.fell = false;
+    this.plunge = null;
     this.vy = ((4 * this.jumpH) / this.airTime) * k;
     this.grounded = false;
     this.sliding = 0;
@@ -207,6 +258,7 @@ export class Player {
     this.vx = damp(this.vx, v, 40, dt);
 
     const was = this.y;
+    if (this.plunge) return this.sink(this.plunge, dt);
     if (this.grounded && this.terrain) {
       const f = this.terrain.floor(this.s, was + STEP);
       if (f > was - STEP) this.y = clamp(f, was - 10 * dt, was + 18 * dt);
@@ -232,7 +284,7 @@ export class Player {
       this.vy -= g * dt;
       this.edge -= dt;
       this.airT = clamp(this.airT + dt / this.airTime);
-      const f = this.terrain ? this.terrain.floor(this.s, was + CATCH) : 0;
+      const f = this.terrain ? this.terrain.floor(this.s, was + CATCH) : this.hollow?.(this.s, this.x) ? -99 : 0;
       if (this.y <= f && this.vy <= 0) {
         this.y = f;
         const hard = -this.vy;
@@ -248,5 +300,37 @@ export class Player {
       if (!this.sliding && this.under()) this.sliding = 0.03;
       if (this.terrain && this.want === 'up' && !this.under()) this.jump(1);
     }
+  }
+
+  private sink(q: Plunge, dt: number) {
+    const was = this.y;
+    const before = this.sunk;
+    const { s } = this;
+    if (s < q.low) {
+      const k = (s - q.from) / (q.low - q.from);
+      this.y = lerp(q.y, -q.deep, k * q.steep + k * k * (1 - q.steep));
+    } else {
+      const k = clamp((s - q.low) / (q.to - q.low));
+      // thrown, it is as if she had jumped; otherwise it is a matter of getting an elbow over the edge
+      const a = 2 * (q.spring + Math.sqrt(q.spring * (q.spring - q.deep)));
+      this.y = q.spring ? -q.deep + a * k - (a - q.deep) * k * k : -q.deep * (1 - k) ** 2;
+      if (before === 'down' || this.prevS < q.low) {
+        this.airT = 0;
+        this.airTime = clamp((q.to - q.low) / Math.max(4, this.speed), 0.14, 0.9);
+        this.fell = false;
+        this.bounced = true;
+        this.onDeep(q.spring > 0);
+      }
+    }
+    if (dt > 0) this.vy = clamp((this.y - was) / dt, -24, 24);
+    this.airT = clamp(this.airT + dt / this.airTime);
+    if (s < q.to) return;
+    this.plunge = null;
+    this.y = this.vy = 0;
+    this.grounded = true;
+    this.fell = this.bounced = false;
+    this.onLand(q.spring ? 9 : 4);
+    if (this.want === 'down') this.slide();
+    else if (this.want === 'up') this.jump(1);
   }
 }

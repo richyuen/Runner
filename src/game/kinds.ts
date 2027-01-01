@@ -22,6 +22,12 @@ export interface Kind {
   top?: readonly (readonly [number, number])[];
   /** It stands a little to one side: she can land on it, but from the ground she just runs past. */
   aside?: boolean;
+  /** There is nothing here to stand on: so many metres down to what there is. */
+  deep?: number;
+  /** What it stands on the roof of. */
+  on?: 'bus' | 'lorry' | 'deck';
+  /** A knock sets it swinging by so many radians, and that is all. */
+  swings?: number;
   put: (st: Stage, s: number, x: number, rng: Rng) => Placed[];
 }
 
@@ -43,6 +49,12 @@ const CAR = [[-2.25, 0.86], [-2.12, 0.97], [-1.62, 1.02], [-1.05, 1.4], [-0.55, 
 const flip = (line: readonly (readonly [number, number])[]) => line.map(([s, y]) => [-s, y] as const).reverse();
 const level = (l: number, y: number) => [[-l, y], [l, y]] as const;
 
+/** How far down the street is from the roofs of everything that is stuck in it. */
+export const ROOF = 3.02;
+/** What the traffic lights hang from, and the washing, and how far up that is. */
+const WIRE = 3.5;
+const LINE = 2.46;
+
 const STANDERS = ['p1', 'p2', 'p3', 'p5', 'p6', 'p8'] as const;
 const STRAPHANGERS = ['p4', 'p7'] as const;
 
@@ -57,6 +69,17 @@ const huddle = (n: number, spread: number) => (st: Stage, s: number, x: number, 
   }
   return out;
 };
+
+/** Shut, and as far as it goes. */
+const SHUT = 0;
+export const OPEN = -1.86;
+/** The way out through the roof of a bus, for emergencies. The inside of the lid says so, to whoever comes up behind it, or with `back` to whoever is in front. */
+export function wayOut(st: Stage, s: number, x: number, turn = SHUT, back = false): Placed[] {
+  return [st.place('r_frame', s, x), st.place('r_lid', s + (back ? -0.48 : 0.48), x, { y: 0.1, rx: turn, ry: back ? Math.PI : 0 }, 'solid', back)];
+}
+
+/** On two rods, from a wire across the street. */
+const wired = (prop: string) => (st: Stage, s: number, x: number) => [st.place(prop, s, x, { y: WIRE }), st.place('r_line', s, 0, { y: WIRE })];
 
 export const KINDS = {
   // -- street
@@ -136,6 +159,31 @@ export const KINDS = {
   s_slogan: { way: 'slide', w: 1, l: 1.4, y0: 1.18, y1: 1.95, weight: 0, put: hung('s_slogan', 4.98) },
   s_desks: { way: 'ride', w: 1, l: 2.4, y0: 0, y1: 0.75, weight: 0, top: level(2.4, 0.75), put: simple('s_desks') },
   s_cabinet: { way: 'ride', w: 1, l: 1.8, y0: 0, y1: 1.15, weight: 0, top: level(1.8, 1.15), put: simple('s_cabinet') },
+  // -- over the roofs of whatever is stuck
+  r_gap: { way: 'jump', w: 1.15, l: 1.7, y0: 0, y1: 0.3, weight: 9, deep: ROOF, put: () => [] },
+  r_aircon: { way: 'jump', w: 0.93, l: 0.7, y0: 0, y1: 0.86, weight: 3, on: 'bus', put: simple('r_aircon') },
+  r_luggage: { way: 'jump', w: 0.95, l: 0.5, y0: 0, y1: 0.86, weight: 2, on: 'bus', put: simple('r_luggage', { turn: 0.06 }) },
+  r_hatch: {
+    way: 'jump', w: 0.52, l: 0.46, y0: 0, y1: 0.98, weight: 2, on: 'bus',
+    put: (st, s, x, rng) => [
+      ...wayOut(st, s, x, OPEN),
+      st.place(rng.pick(STANDERS), s, x, { y: -0.84, ry: Math.PI + rng.range(-0.35, 0.35), inst: [rng.next() * 0.99, 0.35, 0, 0] }, 'crowd'),
+    ],
+  },
+  r_light: { way: 'slide', w: 1.15, l: 0.2, y0: 1.18, y1: 1.7, weight: 4, span: 'tile', swings: 0.3, put: wired('r_light') },
+  r_sign: { way: 'slide', w: 1.15, l: 0.2, y0: 1.18, y1: 2.05, weight: 2, span: 'tile', swings: 0.3, put: wired('r_sign') },
+  r_limit: { way: 'slide', w: 4.6, l: 0.2, y0: 1.18, y1: 2.36, weight: 3, span: 'full', swings: 0.03, put: (st, s) => [st.place('r_limit', s, 0)] },
+  r_laundry: { way: 'slide', w: 4.6, l: 0.2, y0: 1.2, y1: 2.5, weight: 3, span: 'full', swings: 0.5, put: (st, s) => [st.place('r_laundry', s, 0, { y: LINE })] },
+  r_banner: { way: 'slide', w: 4.6, l: 0.2, y0: 1.18, y1: 2.0, weight: 2, span: 'full', swings: 0.4, put: (st, s) => [st.place('r_banner', s, 0, { y: LINE })] },
+  r_goods: { way: 'block', w: 0.95, l: 0.6, y0: 0, y1: 2.3, weight: 3, on: 'lorry', put: simple('r_goods', { turn: 0.05 }) },
+  r_water: { way: 'block', w: 0.98, l: 0.62, y0: 0, y1: 2.2, weight: 3, on: 'lorry', put: simple('r_water') },
+  r_folk: { way: 'block', w: 0.62, l: 0.62, y0: 0, y1: 2, weight: 3, on: 'bus', put: huddle(3, 0.36) },
+  r_car: { way: 'bounce', w: 0.9, l: 2.15, y0: 0, y1: 1.42, weight: 3, on: 'deck', put: (st, s, x, rng) => [st.place(rng.chance(0.5) ? 'taxi' : 'sedan', s, x)] },
+  /** Nobody who is no higher than a car can be run across. But they do give, if she lands on them. */
+  r_hole: {
+    way: 'block', w: 1.15, l: 4.9, y0: 0, y1: 0.3, weight: 5, deep: ROOF - 1.42,
+    put: (st, s, x, rng) => [-2.45, 2.45].map((at) => st.place(rng.pick(['taxi', 'sedan', 'taxi']), s + at, x, { y: -ROOF, ry: rng.range(-0.04, 0.04) })),
+  },
 } satisfies Record<string, Kind>;
 
 export type KindName = keyof typeof KINDS;

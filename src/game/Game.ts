@@ -13,14 +13,15 @@ import { FX, type Pipeline, SUN_SPAN } from '../render/Pipeline';
 import { U } from '../render/uniforms';
 import type { DayRecord, Hud } from '../ui/Hud';
 import { applyLook, LOOKS, type LookName, type Weather, weathered } from '../world/looks';
+import type { Flock } from '../world/birds';
 import { type Placed, Stage } from '../world/Stage';
 import { Sky } from '../world/Weather';
 import { Bot } from './Bot';
-import { contact } from './collide';
+import { contact, over, verge } from './collide';
 import { BESIDE, Cuts } from './cuts';
 import { cost, legBonus } from './days';
 import { Juice } from './Juice';
-import { ASIDE } from './kinds';
+import { ASIDE, ROOF } from './kinds';
 import { drift, type Level, type Obstacle } from './Level';
 import { Player } from './Player';
 import { Rig, type Room } from './Rig';
@@ -158,6 +159,8 @@ export class Game {
   vehicles: Placed[] = [];
   /** And whatever hers is pulled out from among. */
   parked: Placed[] = [];
+  /** Who is sitting where she is about to come up. */
+  waiting: Flock | null = null;
   /** What she is doing instead of whatever her feet are doing. */
   gesture: ClipName | null = null;
   /** Seeds every day. Fixed for tests, random for play. */
@@ -245,6 +248,24 @@ export class Game {
       this.audio.sfx('land', clamp(hard / 14, 0.4, 1));
       this.bits.dust(p.x, at(), -p.s, 9, clamp(hard / 8, 0.8, 1.9), p.speed);
       this.rig.bump(-clamp(hard / 3.4, 1.5, 5));
+    };
+    p.onDeep = (thrown) => {
+      const s = -p.s - (thrown ? 0 : 0.5);
+      if (thrown) {
+        // on top of somebody's car, and they let her know
+        this.audio.sfx('land', 1, 0.6);
+        this.audio.sfx('horn', 0.6, 0.9 + Math.random() * 0.5);
+        for (const o of this.level.obstacles) for (const q of o.props) if (o.kind.deep && Math.abs(q.s - p.s) < 2.4 && Math.abs(q.x - p.x) < 1) this.dent(q);
+      } else this.audio.sfx('bump', 0.9, 0.9);
+      this.bits.dust(p.x, thrown ? p.y : 0, s, 8, 1.3, p.speed);
+      if (this.sore) {
+        this.sore = false;
+        this.juice.shake(0.75);
+        this.juice.hitstop(0.05);
+        this.juice.burst(0.45, 8);
+        this.bits.splat(p.x, p.y + 1, s, 12, 5, p.speed * 0.5);
+        this.audio.sfx('trip');
+      } else this.juice.shake(0.25);
     };
     p.onSlide = () => {
       this.audio.sfx('slide');
@@ -355,7 +376,8 @@ export class Game {
         hush = true;
         this.audio.gap(4);
       }
-      if (this.left <= 0) {
+      // (not while there is nothing under her, or very soon won't be)
+      if (this.left <= 0 && !this.player.sunk && this.brink() > 2.6) {
         this.state = 'late';
         yield* this.cuts.late();
         return false;
@@ -371,7 +393,7 @@ export class Game {
   }
 
   look(name: LookName, outdoors = false) {
-    applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name], /^(street|bike)/.test(name));
+    applyLook(outdoors ? weathered(LOOKS[name], this.weather) : LOOKS[name], /^(street|bike|roofs)/.test(name));
   }
 
   /** Cut to a zone, or carry on into one that has been laid out already. */
@@ -450,20 +472,25 @@ export class Game {
     this.fresh = true;
     this.vehicles = [];
     this.parked = [];
+    this.waiting = null;
     this.gesture = null;
     FX.span = SUN_SPAN;
     const speed = speedOf(z, this.day, this.rig.aspect);
     const rng = new Rng(this.seed + this.day * 7919 + ORDER.indexOf(id) * 131);
     this.stage.clear();
     this.stage.root.visible = true;
-    this.outside.root.visible = id === 'bus' || id === 'train';
+    this.outside.root.visible = id === 'train';
     this.level = layOut(z, this.stage, rng, speed, this.day);
     this.player.reset(z.spacing, speed, z.side ? terrain(this.level) : null);
     this.player.speed = speed * 0.9;
+    const deep = this.level.obstacles.filter((o) => o.kind.deep);
+    const last = this.level.length + (z.brink ?? Infinity);
+    if (deep.length) this.player.hollow = (s, x) => s > last || deep.some((o) => over(o, s, x));
+    this.sore = false;
     this.frame = z.setup(this, rng, this.level.length);
     this.stage.build();
     this.look(z.look, z.outdoors);
-    const open = id === 'street' || id === 'bike';
+    const open = id === 'street' || id === 'bike' || id === 'bus';
     this.sky.set(this.weather, open, !!z.side);
     this.bits.wet = open && this.weather === 'rain';
     this.first = this.tickHead = 0;
@@ -563,6 +590,18 @@ export class Game {
     return 1 + Math.min(8, Math.floor(this.flow / 8));
   }
 
+  /** On past the end of the leg. It is the same as running, except that nothing is in her way any more, and nobody is steering. */
+  coast(dt: number, real: number) {
+    const p = this.player;
+    p.update(dt, 1);
+    this.frame(dt, p.s);
+    U.uBend.value.w = -p.s;
+    this.fly(dt);
+    this.pose(dt);
+    this.camera(real, dt);
+    this.stage.update(p.s, 13, this.zone.ahead);
+  }
+
   private movers(dt: number) {
     const p = this.player;
     this.walkT += dt;
@@ -595,13 +634,14 @@ export class Game {
       if (!o.passed && o.s + o.kind.l < p.s - 0.2) {
         o.passed = true;
         // thin things are gone before the grace period is up, so settle the account here
-        if (o.touch > 0 && this.inv <= 0) this.hit(o);
+        if (o.touch > 0 && this.inv <= 0 && !o.kind.deep) this.hit(o);
         else this.cleared(o);
         continue;
       }
       const c = contact(p, o);
       if (c === 'none' || this.into > 0.03) continue;
-      if (c === 'top') {
+      if (o.kind.deep) this.drop(o, c === 'hit', dt);
+      else if (c === 'top') {
         p.jump(0.92, true);
         this.style('Bounce', 40);
         this.juice.shake(0.2);
@@ -621,6 +661,55 @@ export class Game {
         }
       } else o.touch = 0;
     }
+  }
+
+  /** Nothing under her. If that is where she was jumping to, well and good; if not, it will cost her. */
+  private drop(o: Obstacle, down: boolean, dt: number) {
+    const p = this.player;
+    if (!down) o.touch = 0;
+    if (!down || p.sunk) return;
+    const leapt = !p.grounded;
+    if (!leapt && this.rush > 0) return p.jump(1, true);
+    // off the edge of it, a press that comes a moment too late still counts
+    o.touch += dt;
+    if (!leapt && o.touch < 0.05) return;
+    const { deep } = o.kind;
+    const soft = deep! < ROOF;
+    const to = verge(o);
+    const near = to - p.s < 1.1;
+    p.fall(to + 0.02, deep!);
+    o.hit = true;
+    const safe = this.rush > 0 || this.inv > 0;
+    // whatever stands right behind it, she cannot have seen that coming
+    this.inv = Math.max(this.inv, (to - p.s) / Math.max(6, p.speed) + 0.4);
+    if (safe) return;
+    if (leapt && soft) return this.style('Bounce', 40);
+    if (leapt && near) return this.style('Close', 60);
+    this.hits++;
+    this.flow = this.combo = 0;
+    this.learned[soft ? 'side' : 'jump'] = 0;
+    this.sore = true;
+    p.trip(soft ? 0.3 : 0.42);
+    const lost = cost(soft ? 'crash' : 'trip', this.day);
+    this.inv += 0.5;
+    this.left -= lost;
+    this.hud.pop(`−${lost.toFixed(1)}`, 'bad');
+  }
+  /** It will hurt when she gets to the bottom. */
+  private sore = false;
+
+  /** Metres to where there is nothing to stand on in her lane. */
+  brink() {
+    const p = this.player;
+    let near = Infinity;
+    for (const o of this.level.obstacles) if (o.kind.deep && p.s < verge(o) && over(o, o.s, p.x)) near = Math.min(near, Math.max(0, o.s - o.kind.l - p.s));
+    return near;
+  }
+
+  /** Something has come down on it, and it gives a little. */
+  private dent(q: Placed) {
+    q.sy = 0.93;
+    q.track.write(q);
   }
 
   /** Up onto it by her hands. */
@@ -645,7 +734,8 @@ export class Game {
     const speed = Math.max(8, p.speed);
     const since = (o.kind.l * 2 + 0.4) / speed;
     if (o.kind.way === 'block' || o.kind.way === 'bounce') {
-      if (o.lane === p.fromLane && p.lane !== o.lane && p.sinceLane - since < 0.17) this.style('Close', 60, true);
+      if (o.kind.deep && mine && !p.bounced) this.style('Long jump', 80);
+      else if (o.lane === p.fromLane && p.lane !== o.lane && p.sinceLane - since < 0.17) this.style('Close', 60, true);
       else if ((o.kind.move ?? 0) > 5 && Math.abs(o.x - p.x) < o.kind.w + 1.6) this.style('Close', 60, true);
     } else if (mine) {
       if ((o.kind.move ?? 0) > 4) this.style('Close', 60, true);
@@ -802,6 +892,11 @@ export class Game {
     // seen from the side, things have to fly away from the page: towards it they would hide what comes next
     if (this.zone.side) dir ||= -1;
     for (const q of o.props) {
+      if (o.kind.swings) {
+        // (what it hangs from has nothing to do with it)
+        if (q.track.name !== 'r_line') this.flings.push({ p: q, vx: 0, vy: 0, vs: 0, wx: 0, wy: 0, wz: 0, t: 0, floor: 0, swing: -o.kind.swings });
+        continue;
+      }
       if (this.zone.side && o.kind.way === 'slide' && q.y > 5) {
         this.flings.push({ p: q, vx: 0, vy: 0, vs: 0, wx: 0, wy: 0, wz: 0, t: 0, floor: 0, swing: 0.1 + 0.16 * Math.min(1, k) });
         continue;
@@ -820,7 +915,7 @@ export class Game {
     const p = this.player;
     let wall = Infinity;
     for (const o of this.level.obstacles) {
-      if (o.hit || o.s + o.kind.l < p.s || o.s - o.kind.l > p.s + 9 || Math.abs(o.x - p.x) > o.kind.w + 0.35) continue;
+      if (o.hit || o.kind.deep || o.s + o.kind.l < p.s || o.s - o.kind.l > p.s + 9 || Math.abs(o.x - p.x) > o.kind.w + 0.35) continue;
       if (this.zone.side) {
         // she goes down under what hangs there, stays on top of what she is on, and stops short of what she would have to climb
         if (o.kind.way === 'slide' || o.kind.aside) continue;
@@ -995,7 +1090,7 @@ export class Game {
       if (this.bits.wet && p.grounded && Math.random() < dt * 40) this.bits.splash(p.x, g, -p.s + 0.6, 2, p.speed * 0.75, 0.7);
       if (lay > 0.4 && Math.random() < dt * 60) this.bits.spark(p.x - 0.3, g + 0.08, -p.s + 0.3, 1, p.speed * 0.4, 2);
     } else {
-      if (!p.grounded) clip = p.bounced ? 'vault' : this.zone.id === 'train' || this.zone.id === 'bus' ? 'hang' : 'jump';
+      if (!p.grounded) clip = p.bounced ? 'vault' : this.zone.id === 'train' ? 'hang' : 'jump';
       else if (p.sliding > 0) clip = 'slide';
       else if (p.tripping) clip = 'trip';
       clip = this.gesture ?? clip;
@@ -1024,7 +1119,7 @@ export class Game {
       const half = Math.floor(h.phase * 2);
       if (half !== this.lastStep) {
         this.lastStep = half;
-        this.sfx('step', 0.6, half ? 1 : 0.92);
+        this.sfx(this.zone.tread ?? 'step', 0.6, half ? 1 : 0.92);
         this.bits.dust(p.x + (half ? 0.1 : -0.1), feet, -p.s + 0.1, 1, 0.55, p.speed);
       }
     }
@@ -1092,7 +1187,7 @@ export class Game {
     this.leading = !this.juice.calm && this.rig.arrive(this.intro + this.early, z.opening!, this.hop, p.s);
     FX.shutter = 1 / (this.rush > 0 ? 46 : 72);
     this.drift.set(p.vx * 0.5, 0, -p.speed);
-    this.focus.set(0, z.ground(p.s + 20), -p.s - (z.outdoors && z.id !== 'bus' && z.id !== 'train' ? 24 : 16));
+    this.focus.set(0, z.ground(p.s + 20), -p.s - (z.outdoors && z.id !== 'train' ? 24 : 16));
   }
 
   // ---------------------------------------------------------------- main loop

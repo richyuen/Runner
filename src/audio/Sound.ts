@@ -2,7 +2,7 @@ export type Section = 'title' | 'wake' | 'rush' | 'street' | 'bike' | 'bus' | 's
 export type Sfx =
   | 'step' | 'jump' | 'land' | 'slide' | 'lane' | 'tick' | 'coffee' | 'close' | 'trip' | 'crash' | 'bump' | 'bowl' | 'bell' | 'slam' | 'door' | 'horn' | 'train'
   | 'beep' | 'stamp' | 'cut' | 'whoosh' | 'gate' | 'splash' | 'crank' | 'clock' | 'late' | 'pulse' | 'go' | 'brush' | 'fall' | 'thump'
-  | 'depart' | 'clatter' | 'brake' | 'hiss'
+  | 'depart' | 'clatter' | 'brake' | 'hiss' | 'tin' | 'hatch' | 'flap'
   | 'type' | 'roll' | 'paper' | 'key' | 'latch' | 'flick' | 'mew' | 'purr' | 'pad';
 
 /** What the game needs from the audio engine. */

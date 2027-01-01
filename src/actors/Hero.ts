@@ -7,9 +7,9 @@ import { CAST_LAYER } from '../render/Pipeline';
 import { Scarf } from './Scarf';
 import { clamp, damp } from '../core/math';
 
-export type ClipName = 'run' | 'jump' | 'vault' | 'slide' | 'trip' | 'fall' | 'idle' | 'hang' | 'reach' | 'lunge' | 'bike' | 'drop' | 'crouch' | 'push' | 'type' | 'trudge' | 'weary' | 'topple' | 'getup' | 'mount' | 'brace' | 'shove';
+export type ClipName = 'run' | 'jump' | 'vault' | 'slide' | 'trip' | 'fall' | 'idle' | 'hang' | 'reach' | 'lunge' | 'bike' | 'drop' | 'crouch' | 'push' | 'type' | 'trudge' | 'weary' | 'topple' | 'getup' | 'mount' | 'shove' | 'wedge';
 /** Those that go round and round. */
-const LOOPS = new Set<ClipName>(['run', 'idle', 'bike', 'slide', 'push', 'type', 'trudge', 'weary', 'brace']);
+const LOOPS = new Set<ClipName>(['run', 'idle', 'bike', 'slide', 'push', 'type', 'trudge', 'weary']);
 
 export type FaceName = 'plain' | 'brush' | 'press' | 'smile' | 'sleep';
 

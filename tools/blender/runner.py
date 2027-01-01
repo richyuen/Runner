@@ -905,25 +905,6 @@ def mount_pose(k):
 sampled('mount', MOUNT, mount_pose)
 
 
-# -- brace: one hand round a pole, and all of her at the doors already. The pole is .36 m ahead of her and a little to her right -----------------------------------
-def brace_pose(t):
-    a = TAU * t
-    b = math.sin(a)
-    pose = {'hips': R3(-16 + b, 0, 7), 'spine': R3(-8), 'chest': R3(-8 - 1.5 * b, 0, -4), 'neck': R3(8), 'head': R3(16 + b, -2, -3)}
-    loc = V(.01, -.05, -.085 + .008 * b)
-    W = put(pose, loc, 'arm_R', V(.115, .315, 1.13 + .004 * b), V(.55, -.45, -.8))
-    hold(pose, W, 'R', (-.35, 1, .05), (-1, -.35, 0))
-    W = put(pose, loc, 'arm_L', V(-.30, .02, .80 + .006 * b), V(-.5, -1, 0))
-    hold(pose, W, 'L', (.1, .35, -1), (1, 0, .1))
-    step(pose, loc, 'R', V(.10, -.30, .09), V(.1, 1, 0), -24, 24, -6)
-    step(pose, loc, 'L', V(-.10, .22, .09), V(-.1, 1, 0), 0, 0, 5)
-    pose['hat'] = R3(3 * b)
-    pose['hair_B'] = R3(12 + 3 * b)
-    return pose, loc
-
-
-sampled('brace', 1.3043, brace_pose)
-
 # -- shove: down, and out through whatever is in the way, both hands first. They part it like water -------------------------------------------------------------
 shove_at = keyed(
     hips=K((0, (.01, -.05, .775)), (.20, (0, -.13, .66)), (.38, (0, .0, .76)), (.60, (0, .04, .90)), (.82, (0, .02, .86)), (1, (0, 0, .82))), lean=K((0, -16), (.20, -26), (.40, -44), (.62, -40), (.84, -24), (1, -14)), turn=K((0, 7), (.2, 14), (.45, -8), (.7, -12), (1, 12)),
@@ -953,6 +934,33 @@ def shove_pose(t):
 
 
 sampled('shove', 2 * 60 / 184, shove_pose)
+
+# -- wedge: between two people who have not noticed. Both hands on her own straps, and no room for her elbows. To one side, to the other, and then up: in four beats -------
+wedge_at = keyed(
+    hips=K((0, (0, 0, .865)), (.30, (0, .01, .868)), (.72, (0, 0, .872)), (.80, (0, -.01, .84)), (.90, (0, -.06, .67)), (.94, (0, -.03, .74)), (1, (0, .02, .97))), lean=K((0, -3), (.3, -4), (.72, 0), (.90, -20), (1, 2)),
+    spine=K((0, -3), (.62, -2), (.74, 7), (.90, -10), (1, 6)), chest=K((0, -4), (.62, -2), (.74, 8), (.90, -6), (1, 8)), neck=K((0, 2), (.60, 2), (.72, 14), (.90, 20), (1, 12)), head=K((0, 2), (.20, 4), (.58, 4), (.70, 30), (.88, 36), (1, 26)),
+    headz=K((0, 0), (.20, 0), (.29, -38), (.38, -40), (.47, 34), (.56, 36), (.66, 4), (1, 0)), heady=K((0, 0), (.2, 0), (.3, 4), (.47, -5), (.66, 0), (1, 0)),
+    handR=K((0, (.125, .185, 1.17)), (.72, (.125, .185, 1.18)), (.84, (.17, .23, 1.14)), (.91, (.20, .26, 1.24)), (1, (.17, .13, 2.02))), handL=K((0, (-.125, .185, 1.20)), (.72, (-.125, .185, 1.21)), (.84, (-.17, .23, 1.16)), (.91, (-.20, .26, 1.24)), (1, (-.17, .13, 2.04))),
+    heel=K((0, -12), (.72, -18), (.86, 0), (.92, -8), (1, -48)))
+
+
+def wedge_pose(t):
+    q = wedge_at(t)
+    pose = {'hips': R3(q['lean']), 'spine': R3(q['spine'], 0, q['headz'] * .06), 'chest': R3(q['chest'], 0, q['headz'] * .12), 'neck': R3(q['neck'], 0, q['headz'] * .3), 'head': R3(q['head'], q['heady'], q['headz'])}
+    loc = q['hips'] - V(0, 0, .86)
+    flat = smoothstep(.84, .93, t)
+    for s, sx in (('R', 1), ('L', -1)):
+        W = put(pose, loc, 'arm_' + s, q['hand' + s], V(.45 * sx, -.35, -1).lerp(V(.9 * sx, -.2, -.3), flat))
+        # a fist round the strap, and then palms up for whatever is overhead
+        hold(pose, W, s, V(-.55 * sx, .15, .80).lerp(V(0, -.35, 1), flat), V(-.1 * sx, -1, .1).lerp(V(0, .9, .5), flat))
+        step(pose, loc, s, V(.075 * sx, -.02 - .05 * sx, .09 + .10 * smoothstep(.92, 1, t)), V(.12 * sx, 1, 0), q['heel'], 20 * smoothstep(-6, -24, q['heel']), -4 * sx)
+        pose['hair_' + s] = R3(0, (14 * math.exp(-((t - .93) / .05) ** 2) - 30 * smoothstep(.95, 1, t)) * sx)
+    pose['hair_B'] = R3(10)
+    pose['hat'] = R3(-5 * smoothstep(.62, .72, t) + 14 * math.exp(-((t - .9) / .05) ** 2))
+    return pose, loc
+
+
+sampled('wedge', 4 * 60 / 184, wedge_pose)
 
 if not arg('noexport'):
     export('runner.glb', [rig, body, bag, wrap], animations=True)
@@ -1013,7 +1021,7 @@ if out:
     wide = 1.2 * shots
     for r, (name, act, frames, sec) in enumerate(rows):
         for k in range(shots):
-            f = frames * k / (shots if name in ('run', 'slide', 'idle', 'bike', 'push', 'trudge', 'weary', 'type', 'brace') else shots - 1)
+            f = frames * k / (shots if name in ('run', 'slide', 'idle', 'bike', 'push', 'trudge', 'weary', 'type') else shots - 1)
             off = (0, k * 1.15, -r * 2.0)
             made.append(snap(act, f, off, -turn))
             if name == 'mount':

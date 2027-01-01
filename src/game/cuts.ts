@@ -4,9 +4,12 @@ import { Hand } from '../actors/Hand';
 import { clamp, easeIn, easeInOut, easeOut, lerp, Rng, smooth, TAU } from '../core/math';
 import { CAST_LAYER, FX } from '../render/Pipeline';
 import { U } from '../render/uniforms';
+import { ACROSS, BRINK, HATCH } from '../world/jam';
 import { SITTING, TITLE, titleScenery } from '../world/scenery';
 import { Evening } from './evening';
 import type { Script } from './Game';
+import { OPEN } from './kinds';
+import { airTimeAt } from './Player';
 import { layout } from './side';
 import { Stagecraft, V } from './stagecraft';
 import { MOUNT, type ZoneId } from './zones';
@@ -23,10 +26,12 @@ const reared = (t: number): [number, number] => [
   0.5 * (1 - smooth(0, 0.22, t)) - 0.1 * Math.sin(Math.PI * smooth(0.22, 0.74, t)) + 0.07 * Math.sin(Math.PI * smooth(0.7, 0.978, t)),
 ];
 
-/** What happens between one leg and the next, each a little film of a few seconds at the most. Any key skips. */
+/** What the street has to say about it: after how many seconds, how loud and how high. */
+const HONKS = [[0.42, 0.3, 0.82], [0.56, 0.2, 1.24], [0.78, 0.34, 0.94]] as const;
 /** How she holds her card, as her hand sees it. */
 const HELD = new THREE.Matrix4().makeTranslation(0, 0.15, 0);
 
+/** What happens between one leg and the next, each a little film of a few seconds at the most. Any key skips. */
 export class Cuts extends Stagecraft {
   private eye = V();
   /** What comes after the time clock, on the same floor. */
@@ -410,11 +415,9 @@ export class Cuts extends Stagecraft {
     const quick = g.day > 1;
     this.over = 0;
     if (id === 'bike') yield* this.borrow(quick);
-    else if (id === 'bus') yield* this.leap();
-    else if (id === 'station') {
-      yield* this.halt(quick ? 1.5 : 3, quick ? 4 : 5.5);
-      if (!g.skip) yield* this.under(2.5);
-    } else if (id === 'train') yield* this.shut(quick ? 2 : 3);
+    else if (id === 'bus') yield* this.board(quick);
+    else if (id === 'station') yield* this.off();
+    else if (id === 'train') yield* this.shut(quick ? 2 : 3);
     else if (id === 'office') yield* this.arrive(quick);
     if (id !== 'street' && !g.ready) g.sfx('cut');
     this.strike();
@@ -741,7 +744,9 @@ export class Cuts extends Stagecraft {
       h.update(dt, V(0.5, 0, 17));
       bike.position.set(1.8 + k * 0.4, 0.35 * Math.abs(Math.sin(k * 5)), z + 5.6 + k * 4.2);
       bike.rotation.set(-k * 2.6, 0.2 + k * 1.3, k * 1.5);
-      this.cam(dt, lerp(4.3, 3.5, j), lerp(0.8, 1.3, j), z + lerp(3.3, -0.4, j), cx + 1.3, lerp(1.9, 1.4, j), z + lerp(2.6, -1.35, j), lerp(76, 58, easeIn(j, 2)), 0.07 - j * 0.14);
+      // on a wide page she has to stay clear of the clock
+      const clear = 0.75 * (1 - this.raised) * (1 - j * j);
+      this.cam(dt, lerp(4.3, 3.5, j), lerp(0.8, 1.3, j), z + lerp(3.3, -0.4, j), cx + 1.3, lerp(1.9, 1.4, j) + clear, z + lerp(2.6, -1.35, j), lerp(76, 58, easeIn(j, 2)), 0.07 - j * 0.14);
       g.drift.set(0, 0, -30);
       g.aim(0, 0, z - 4);
       g.stage.update(s, 40, 60);
@@ -752,88 +757,248 @@ export class Cuts extends Stagecraft {
     g.sfx('door', 1, 0.8);
   }
 
-  /** Through the whole bus, and now there is nothing for it but to stand at the door like everybody else. */
-  private *halt(beats: number, music: number): Script {
+  /** In, and it does not go anywhere, and out. */
+  private *board(quick: boolean): Script {
+    const g = this.g;
+    yield* this.leap();
+    if (!g.skip) yield* this.wedged(quick ? 2 : 4);
+    if (!g.skip) yield* this.out();
+  }
+
+  /** Everybody else is on it as well, and none of them has noticed that it has stopped. She has, and she looks to one side, and to the other. */
+  private *wedged(beats: number): Script {
     const g = this.g;
     const h = g.hero;
     this.stage('bus', 8);
     for (const c of [U.uHorizon, U.uZenith, U.uSunGlow]) c.value.set(0.96, 0.93, 0.86);
-    U.uSunDir.value.set(0.86, 0.5, 0.12).normalize();
-    this.prop('busexit', 0.5);
-    for (const z of [-12, -6, 6]) this.prop('busin', 0.5).position.set(0, 0, z);
-    const near = this.prop('busleaf', 0.5);
-    const far = this.prop('busleaf', 0.5);
-    far.rotation.y = Math.PI;
+    U.uSunDir.value.set(0.8, 0.52, -0.3).normalize();
+    for (const z of [-2.25, 3.75, 9.75, 15.75]) this.prop('busin', 0.5).position.set(0, 0, z);
+    // the way out, a little behind her, with the day coming in all the way round it
+    const at = 0.42;
+    this.prop('r_hatchin', 0.5).position.set(0, 2.395, at);
+    const lid = this.prop('r_lid', 0.5);
+    lid.position.set(0, 2.355, at + 0.48);
     const rng = new Rng(g.day * 23 + 2);
-    const folk: { m: THREE.Mesh; ry: number; way: number }[] = [];
-    // the last one is in the way
-    for (const [n, x, z, dark] of [
-      ['p2', 0.35, -0.8, 0.5], ['p4', 1.0, -1.05, 0.55], ['p6', -0.35, -0.55, 0.45], ['p1', 1.65, -1.25, 0.6], ['p8', 0.5, -1.75, 0.65], ['p7', -0.9, -1.35, 0.6], ['p3', 1.3, -2.1, 0.7], ['p5', -0.2, -2.5, 0.7],
-      ['p3', 0.62, 1.15, 0.88], ['p5', 2.08, -0.56, 0.5],
+    const folk: { m: THREE.Mesh; ry: number; slow: number }[] = [];
+    // as near as they can get, then the rest of the bus, and two with their backs to us
+    for (const [n, x, z, ry, dark] of [
+      ['p6', -0.47, -0.04, -0.75, 0.4], ['p1', 0.5, 0.0, 0.7, 0.42], ['p2', -0.24, 0.52, -0.3, 0.55], ['p8', 0.36, 0.56, 0.35, 0.55], ['p7', 0.98, 0.3, 0.9, 0.62], ['p4', -0.98, 0.34, -0.6, 0.62],
+      ['p3', 0.06, 1.15, 2.6, 0.7], ['p5', -0.62, 1.1, 0.4, 0.7], ['p1', 0.74, 1.2, -0.5, 0.72], ['p4', 1.45, 0.95, 1.2, 0.72], ['p6', -1.5, 1.0, -1.1, 0.72], ['p2', 0.3, 1.9, 0.2, 0.78], ['p8', -0.45, 1.85, 2.9, 0.78], ['p7', -1.1, 1.9, 0.5, 0.78], ['p3', 1.15, 2.0, 0.1, 0.78],
+      ['p5', -0.74, -0.66, -2.5, 0.94], ['p3', 0.82, -0.62, 2.3, 0.94],
     ] as const) {
       const m = this.prop(n, rng.next(), dark);
       m.position.set(x, 0, z);
-      m.rotation.y = rng.range(-0.5, 0.5) + (rng.chance(0.5) ? -1.57 : 1.57);
-      folk.push({ m, ry: m.rotation.y, way: folk.length < 9 ? 0 : -1 });
+      folk.push({ m, ry, slow: 0.03 * Math.abs(x) + rng.range(0, 0.04) });
     }
-    const from = { x: 1.39, z: 0 };
-    this.cast('brace', from.x, 0, from.z, -Math.PI / 2);
-    // told backwards from when she is out of the door: whoever has less time comes in later
-    const all = 3 * BEAT;
-    const open = 1.3 * BEAT;
+    this.cast('wedge', 0, 0, 0);
+    h.rate = 0;
+    // told backwards from when she is out of there: whoever has less time has heard the first half of it before
+    const all = 4 * BEAT;
+    const go = 0.9 * all;
     let t = all - beats * BEAT + this.over;
+    let honks = 0;
     let band = false;
-    let ajar = false;
     let off = false;
-    if (t < 0.1) g.sfx('brake');
+    h.seek(t / all);
+    this.settle();
+    if (t < 0.1) {
+      g.sfx('brake');
+      g.sfx('thump', 0.35, 1.3);
+    }
     while (t < all && !g.skip) {
       const dt = yield;
       t += dt;
-      if (!band && t >= all - Math.min(beats, 2) * BEAT) {
+      if (!band && t >= all - BEAT) {
         band = true;
-        this.lead(music - Math.max(0, beats - 2));
+        this.lead(4);
+      }
+      // (and so do all those behind it)
+      const honk = HONKS[honks];
+      if (honk && t > honk[0]) {
+        g.sfx('horn', honk[1], honk[2]);
+        honks++;
       }
       // it stops, and a moment later so does everybody in it
-      const lurch = Math.sin(Math.PI * clamp(t / 0.42)) * 0.13 - Math.sin(Math.PI * clamp((t - 0.36) / 0.3)) * 0.05;
-      // both halves come out a little, and then slide away along the outside
-      const k = easeOut(clamp((t - open) / 0.19), 1.8);
-      for (const [leaf, side] of [[near, 1], [far, -1]] as const) leaf.position.set(2.6 + 0.12 * smooth(0, 0.25, k), 0, side * (0.67 + 0.66 * k));
-      if (t > open && !ajar) {
-        ajar = true;
-        g.sfx('hiss');
-        g.juice.flash(0.35, 9);
-      }
-      const u = t - open - 0.1;
-      if (u > 0 && !off) {
-        off = true;
-        h.play('shove', 16, true);
-        h.rate = 1.12;
-        g.sfx('whoosh', 0.9, 1.1);
-      }
-      const go = Math.max(0, u - 0.13);
+      const lurch = (at: number) => Math.sin(Math.PI * clamp(at / 0.36)) * 0.15 - Math.sin(Math.PI * clamp((at - 0.3) / 0.34)) * 0.07 + Math.sin(Math.PI * clamp((at - 0.58) / 0.3)) * 0.02;
+      const up = Math.max(0, t - go);
+      const apart = easeOut(clamp(up / 0.08), 2);
       for (const f of folk) {
-        const aside = f.way * easeOut(clamp((go - 0.02 - 0.03 * f.way) / 0.16), 2);
-        f.m.rotation.set(-lurch * 0.9 + 0.55 * aside, f.ry + 0.7 * aside, 0);
+        const lean = lurch(t - f.slow);
+        const near = Math.abs(f.m.position.x) < 0.6 && Math.abs(f.m.position.z) < 0.2 ? Math.sign(f.m.position.x) : 0;
+        f.m.rotation.set(-lean, f.ry, -0.16 * near * apart);
       }
-      h.root.position.set(from.x + 15 * go * go, 0, from.z - 0.2 * smooth(0, 0.14, go));
-      h.body.rotation.set(0, 0, lurch * (1 - clamp(u / 0.1)));
-      h.smear.value.set(1.6 * go, 0, 0);
-      h.update(dt, V(0.4 - 8 * go, 0, -4 * lurch));
-      const up = this.raised;
-      const e = easeInOut(clamp((t - open) / (all - open)));
-      const sway = 0.02 * Math.sin(t * 9) * (1 - k);
+      if (up > 0 && !off) {
+        off = true;
+        g.sfx('jump', 1, 1.2);
+        g.sfx('whoosh', 0.9, 1.3);
+      }
+      h.seek(t / all);
+      h.root.position.set(0, 14 * up * up, 0.34 * easeOut(clamp(up / 0.1), 1.5));
+      h.body.rotation.set(-lurch(t) * 0.9, 0, 0);
+      h.smear.value.set(0, -1.2 * up, 0);
+      h.update(dt, V(0, -60 * up, 3 * lurch(t)));
+      // her hands get there first
+      lid.rotation.set(OPEN * easeIn(clamp((up - 0.055) / 0.07), 1.5), Math.PI, 0, 'YXZ');
+      // in close, and then up along with her eyes
+      const tall = this.raised;
+      const e = easeInOut(clamp((t - 0.66) / 0.4));
+      const shake = lurch(t) * 0.12;
       this.cam(
-        dt, lerp(2.0, 1.72, e) - 0.16 * up, 1.38 + sway, lerp(1.72, 2.15, e) + 0.45 * up,
-        lerp(1.74, 2.04, e) - 0.1 * up, lerp(1.38, 1.2, e) - 0.1 * up, 0, lerp(38, 47, e), 0.05 - lurch * 0.5, 0.05,
+        dt, lerp(0.16, 0.1, e), lerp(1.2, 1.04, e) - 0.06 * tall, lerp(-1.3, -1.44, e) - 0.16 * tall - shake,
+        lerp(0.01, 0, e), lerp(1.5, 1.74, e) - 0.05 * tall, 0.02, lerp(46, 54, e), 0.05 - 0.05 * e + 0.25 * shake, 0.04,
       );
       g.drift.set(0, 0, 0);
-      g.aim(1.5, 0, 0);
+      g.aim(0, 0, 0.5);
     }
-    g.juice.flash(0.8, 9);
+    g.juice.flash(0.5, 14);
     this.over = t - all;
   }
 
-  /** And down to where the trains are. There are twenty-six steps, and she needs one of them. */
+  /** There is one way out of a bus that nobody else has thought of. It is the first roof of the next leg, and once she is on it that simply goes on. */
+  private *out(): Script {
+    const g = this.g;
+    const h = g.hero;
+    const p = g.player;
+    g.build('bus');
+    const calm = g.juice.calm;
+    g.state = 'cut';
+    g.staged = true;
+    g.skip = false;
+    this.strike();
+    FX.shutter = 1 / 72;
+    const lid = g.vehicles[1]!;
+    g.waiting?.settle(true);
+    const all = 3 * BEAT;
+    // up like a cork, down on her feet, and then the rest of it to get going in
+    const top = 0.36;
+    const down = 0.64;
+    const over = 1.2;
+    const fast = Math.min(p.speed, 21);
+    const rest = all - down;
+    const slow = (-HATCH - (fast * rest) / 2) / (down - 0.12 + rest / 2);
+    const way = (t: number) => slow * Math.max(0, Math.min(t, down) - 0.12) + (t > down ? slow * (t - down) + ((fast - slow) * (t - down) ** 2) / (2 * rest) : 0);
+    const pace = (t: number) => (t < 0.12 ? 0 : t < down ? slow : lerp(slow, fast, (t - down) / rest));
+    const high = (t: number) => (t < top ? lerp(-2.1, over, easeOut(t / top, 2)) : over * (1 - clamp((t - top) / (down - top)) ** 2));
+    let t = this.over;
+    let out = false;
+    let stopped = false;
+    let landed = false;
+    this.cast('vault', 0, high(t), -HATCH);
+    h.rate = 0;
+    h.seek(0);
+    this.settle(V(0, -12, 0));
+    g.fresh = true;
+    while (t < all && !g.skip) {
+      const dt = yield;
+      t += dt;
+      const s = HATCH + way(t);
+      const y = high(t);
+      const v = pace(t);
+      if (!out) {
+        out = true;
+        g.sfx('hatch');
+        g.juice.shake(0.7);
+        if (g.waiting?.scare()) g.sfx('flap', 1);
+        g.bits.dust(0, 0.05, -HATCH, 10, 1.5);
+        g.bits.sheets(0, 0.3, -HATCH, 5, 2.4, 0, 0);
+      }
+      // over it goes, hits the roof behind it, and thinks about coming back
+      const k = clamp(t / 0.15);
+      lid.rx = OPEN * (k < 1 ? k : 1 - 0.16 * Math.exp(-(t - 0.15) * 9) * Math.abs(Math.sin((t - 0.15) * 16)));
+      if (k >= 1 && !stopped) {
+        stopped = true;
+        g.juice.shake(0.35);
+      }
+      if (t > down && !landed) {
+        landed = true;
+        g.sfx('land', 0.8);
+        g.sfx('tin', 1.6, 0.8);
+        g.bits.dust(0, 0, -s, 8, 1.3);
+        h.play('run', 30, true);
+        h.rate = 0.92 + fast * 0.023;
+      }
+      if (!landed) h.seek(t < top ? 0.24 * (t / top) : lerp(0.24, 1, (t - top) / (down - top)));
+      h.root.position.set(0, y, -s);
+      h.body.rotation.x = landed ? 0 : lerp(0.12, -0.14, clamp(t / down));
+      const up = t < top ? 1 - t / top : 0;
+      h.smear.value.set(0, -0.4 * up, 0.012 * v);
+      // a wind from one side, or from in front of her the scarf is nothing but a chimney
+      h.update(dt, V(11 * clamp(t / 0.2) * (1 - clamp((t - down) / (all - down))), -26 * up, 5 + v));
+      g.waiting?.update(dt);
+      // it is there before she is, and then it backs away in front of her and falls in with how the leg is going to begin. Should that be a cut, it stays where it is
+      const to = g.opening(Math.min(0, t - all));
+      const e = calm ? 0 : easeInOut(clamp((t - 0.1) / (all - 0.1)));
+      const tall = this.raised;
+      const rise = Math.max(0, y);
+      this.cam(
+        dt, lerp(-0.9, to.at.x, e), lerp(1.15, to.at.y, e), -s + lerp(-3.3 - 0.7 * tall, to.at.z, e),
+        0, lerp(0.8 - 0.1 * tall, 1.18, e) + lerp(1.05, 0.55, tall) * rise * (1 - 0.4 * e), -s - 0.22, 58, 0.1 * (1 - e), 0.05,
+      );
+      g.rig.ease(1 - smooth(0.5, 1, e), to.way, to.fov);
+      g.drift.set(0, 0, -v);
+      g.aim(0, 0, -s - 6);
+      g.stage.update(0, 75, g.zone.ahead);
+    }
+    lid.rx = OPEN;
+    // whoever was sitting there is on its way by now, or never was
+    if (t < all) g.waiting?.settle(false);
+    h.root.rotation.set(0, 0, 0);
+    h.body.rotation.set(0, 0, 0);
+    h.rate = 1;
+    h.play('run', 60, false);
+    h.snap(false);
+    p.s = Math.max(0, HATCH + way(t));
+    g.intro = Math.max(0, t - all);
+    p.speed = fast;
+    g.ready = true;
+  }
+
+  /** The front of the queue is at a crossing, and on the other side of that there is a way down to where nothing can be stuck. It is still the same street, so there is no cut. */
+  private *off(): Script {
+    const g = this.g;
+    const p = g.player;
+    const { cam } = g.rig;
+    g.state = 'cut';
+    g.skip = false;
+    g.staged = false;
+    const edge = g.level.length + BRINK;
+    const door = edge + ACROSS;
+    const steps = 2.5;
+    this.lead((door + 1.1 - p.s) / ((p.speed + p.cruise) / 2) / BEAT + steps);
+    // whichever of them she is on, it is the one in the middle that is nearest
+    if (p.lane !== 1) p.move(1 - p.lane);
+    while (p.s < edge - 0.55) {
+      const dt = yield;
+      if (g.skip) return;
+      g.coast(g.gdt, dt);
+    }
+    // however fast she is, it has to take her in under the sign
+    const fly = (door + 0.6 - p.s) / p.speed;
+    const time = airTimeAt(p.cruise);
+    const pull = (8 * p.jumpH) / (time * time);
+    const low = -1.75;
+    p.jump((((low - p.y) / fly + (pull * fly) / 2) * time) / (4 * p.jumpH));
+    g.sfx('whoosh', 0.8, 1.1);
+    const at = cam.position.clone();
+    const way = cam.quaternion.clone();
+    const { fov } = cam;
+    const back = at.z + p.s;
+    const tall = this.raised;
+    let t = 0;
+    while (p.s < door + 1.1 && !g.skip) {
+      const dt = yield;
+      t += dt;
+      g.coast(g.gdt, dt);
+      // it goes over the edge after her
+      const e = g.juice.calm ? 0 : easeInOut(clamp(t / fly));
+      this.cam(dt, lerp(at.x, p.x * 0.8, e), at.y - 1.5 * e, back - p.s - 0.5 * e, lerp(at.x, p.x, e), lerp(0.9, -0.5 - 0.3 * tall, e), -p.s - lerp(9, 5, e), lerp(72, 66, e));
+      g.rig.ease(easeInOut(clamp(t / (fly * 0.7))), way, fov);
+    }
+    this.over = Math.min(0.03, Math.max(0, (p.s - door - 1.1) / p.speed));
+    if (!g.skip) yield* this.under(steps);
+  }
+
+  /** And down to where the trains are. There are twenty-six steps, and she does not need a single one of them. */
   private *under(beats: number): Script {
     const g = this.g;
     const h = g.hero;
@@ -842,51 +1007,38 @@ export class Cuts extends Stagecraft {
     for (const c of [U.uHorizon, U.uZenith, U.uSunGlow]) c.value.set(0.96, 0.94, 0.88);
     U.uFog.value.set(0.0005, 1.5, 0.4, 0);
     this.prop('stairs', 0.4);
-    this.prop('wayout', 0.4).position.set(0, 3.05, -0.9);
+    this.prop('wayout', 0.4).position.set(-2.5, 3.05, -0.9);
     const road = this.prop('ground_a', 0.3);
     road.rotation.y = Math.PI / 2;
     road.position.set(0, 0, 7.4);
-    const bus = this.prop('bus', 0.5);
-    bus.rotation.y = Math.PI / 2;
-    bus.position.set(1.65, 0, 4.15);
-    const way = this.prop('busdoor', 0.5);
-    way.rotation.y = Math.PI / 2;
-    way.position.set(0, 0, 4.15 - 1.29);
-    this.cast('jump', 0, 0.5, 2.6);
-    this.settle(V(0, 0, 9));
-    h.seek(0);
-    const dur = beats * BEAT;
-    const edge = 0.14;
-    const fly = dur - edge;
-    // where the last of it takes her, and how she gets there
+    // the front of the queue, and all of it has been looking at that sign for an hour
+    const front = 4;
+    for (const [n, x, z, long] of [['r_bus2', -2.85, 0.5, 11.4], ['r_bus', 0, 0, 11.4], ['r_lorry', 2.85, 0.9, 7.2]] as const) this.prop(n, 0.5).position.set(x, 0, front + z + long / 2);
+    const from = V(0.3, 1.9, 3.2);
     const to = V(-0.1, -3.75, -8.3);
-    const lift = 3.2;
-    const drop = (2 * (lift * fly - to.y)) / fly ** 2;
+    this.cast('jump', from.x, from.y, from.z);
+    h.rate = 0;
+    h.seek(0.08);
+    this.settle(V(0, -2, 14));
+    h.rate = 0.42;
+    const dur = beats * BEAT;
+    const lift = 0.6;
+    const drop = (2 * (lift * dur + from.y - to.y)) / dur ** 2;
     let t = this.over;
-    let leapt = false;
-    g.sfx('land', 0.8);
     while (t < dur && !g.skip) {
       const dt = yield;
       t += dt;
-      const u = Math.max(0, t - edge);
-      const k = u / fly;
-      const z = t < edge ? lerp(2.6, 0.1, t / edge) : lerp(0.1, to.z, k);
-      const y = t < edge ? 0.42 * (1 - t / edge) + 0.3 * Math.sin((Math.PI * t) / edge) : lift * u - 0.5 * drop * u * u;
-      if (u > 0 && !leapt) {
-        leapt = true;
-        h.play('jump', 30, true);
-        h.rate = 0.62;
-        g.sfx('jump', 1, 0.9);
-        g.bits.dust(0, 0, 0, 6, 1.2);
-      }
-      h.root.position.set(lerp(0.15, to.x, k), y, z);
-      h.body.rotation.x = lerp(-0.2, 0.12, k);
+      const k = t / dur;
+      const z = lerp(from.z, to.z, k);
+      const y = from.y + lift * t - 0.5 * drop * t * t;
+      h.root.position.set(lerp(from.x, to.x, k), y, z);
+      h.body.rotation.x = lerp(-0.12, 0.12, k);
       h.smear.value.set(0, 0.2 * k, 0.3);
       h.update(dt, V(0, -9 * k, 14));
       // it starts with the whole flight, and by the end there is nothing but her
       const up = this.raised;
-      const e = easeIn(clamp(t / dur), 1.6);
-      this.cam(dt, 0.5, -3.3, -9.9, lerp(0.1, to.x, e), lerp(0.35 - 0.3 * up, y + 0.95, e), lerp(1, z, e), 50, -0.09 + 0.06 * e, 0.06);
+      const e = easeIn(clamp(k), 1.6);
+      this.cam(dt, 0.5, -3.3, -9.9, lerp(0.1, to.x, e), lerp(1.5 - 1.2 * up, y + 1.35 - 0.4 * up, e), lerp(1, z, e), 50, -0.09 + 0.06 * e, 0.06);
       g.drift.set(0, 0, -12);
       g.aim(0, -2, -3);
     }
@@ -1373,6 +1525,8 @@ export class Cuts extends Stagecraft {
     let shown = false;
     const { position: start, quaternion: facing, fov } = g.rig.cam.clone();
     const wall = g.scatter();
+    // on a roof she comes to a stop before the end of it
+    const drag = Math.max(2.6, v / Math.max(0.5, g.brink() - 0.7));
     // time is up, so what was left of it goes; and what hangs over her makes room for the words
     const ticks = g.level.pickups.filter((q) => !q.taken && Math.abs(q.s - p.s) < 40).map(({ prop }) => ({ prop, scale: prop.scale }));
     const signs = side ? g.level.obstacles.flatMap((o) => (o.kind.way === 'slide' && Math.abs(o.s - p.s) < 16 ? o.props.filter((q) => q.y > 3) : [])).map((prop) => ({ prop, y: prop.y })) : [];
@@ -1389,7 +1543,7 @@ export class Cuts extends Stagecraft {
       const dt = yield;
       g.lateFor += dt;
       const t = g.lateFor;
-      v *= Math.exp(-2.6 * g.gdt);
+      v *= Math.exp(-drag * g.gdt);
       g.recoil(dt);
       p.s = Math.min(p.s + v * g.gdt, wall);
       if (p.s >= wall) v = 0;

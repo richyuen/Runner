@@ -53,6 +53,8 @@ export const LOOKS = {
     grade: [0.6, 1.16, 0.0, 0.5], shadowTint: '#182831', lightTint: '#eef0e2', hatch: 1.1, wet: 0.7,
   },
   bike: { ...street, sun: [-0.42, 0.52, 0.5], lit: [1.32, 1.2, 0.98], shade: [0.56, 0.65, 0.72], horizon: '#dcd9c4' },
+  // three metres further up, with the sun straight ahead: whatever there is to run on is bright, and where there is nothing it is dark
+  roofs: { ...street, sun: [0.22, 0.55, -0.8], lit: [1.3, 1.2, 0.99], shade: [0.55, 0.64, 0.71], horizon: '#dcd9c4' },
   bus: {
     sun: [0.84, 0.42, -0.2], lit: [1.42, 1.28, 1.02], shade: [0.62, 0.69, 0.74], bounce: [0.05, 0.05, 0.05],
     horizon: '#dddccb', zenith: '#8ea3a8', glow: '#fff3d6', fog: [0.0105, 1.5, 0.96, 0.0],

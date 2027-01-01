@@ -126,9 +126,8 @@ def strap():
 strap()
 
 
-def bus_in(name='busin', door=False):
-    """Six metres of it. `door`: with a way out on the right, a pole in the middle of that, and nobody sitting in the way."""
-    L, W, D = 6.0, 2.6, .68
+def bus_in():
+    L, W = 6.0, 2.6
     B = MB()
     h = L / 2
     B.bbox((-W, -h, -.06), (W, h, 0), 'slate')
@@ -137,62 +136,33 @@ def bus_in(name='busin', door=False):
     for s in (1, -1):
         x = s * W
         a, b = min(x, x + s * .07), max(x, x + s * .07)
-        out = door and s > 0
-        for y0, y1 in ((-h, -D), (D, h)) if out else ((-h, h),):
-            B.bbox((a, y0, 0), (b, y1, .92), 'fog')
-            B.bbox((a, y0, 1.98), (b, y1, 2.42), 'pale')
-            B.bbox((min(x, x - s * .02), y0, 1.60), (max(x, x - s * .02), y1, 1.63), 'char')
+        B.bbox((a, -h, 0), (b, h, .92), 'fog')
+        B.bbox((a, -h, 1.98), (b, h, 2.42), 'pale')
         for y in (-h, -1.0, 1.0, h - .10):
             B.bbox((a, y, .92), (b, y + .10, 1.98), 'char')
-        for y0, y1 in ((-h + .10, -1.0), (1.10, h - .10)) if out else ((-h + .10, -1.0), (-.90, 1.0), (1.10, h - .10)):
+        for y0, y1 in ((-h + .10, -1.0), (-.90, 1.0), (1.10, h - .10)):
             frame(B, s, W, y0 + .02, y1 - .02, .94, 1.96, .03, 'ink', .03)
-        if out:
-            B.bbox((a, -D, 2.06), (b, D, 2.42), 'pale')
-            for y in (-1, 1):
-                B.bbox((a, min(y * D, y * .9), .92), (b, max(y * D, y * 1.0), 1.98), 'fog')
-                B.bbox((a - .05, min(y * D, y * (D + .06)), 0), (b + .02, max(y * D, y * (D + .06)), 2.10), 'char')
-            B.bbox((a - .05, -D, 2.04), (b + .02, D, 2.10), 'char')
-            B.bbox((1.95, -D, 0), (W + .07, D, .012), 'tactile')
-            B.cyl((1.75, -.115, 0), (1.75, -.115, 2.40), .020, .020, 9, 'tactile')
-        for y in (-2.35, -1.35, 1.65) if out else (-2.35, -1.35, .65, 1.65):     # single seats facing forward
+        B.bbox((min(x, x - s * .02), -h, 1.60), (max(x, x - s * .02), h, 1.63), 'char')
+        for y in (-2.35, -1.35, .65, 1.65):     # single seats facing forward
             B.rbox((s * 2.30, y + .05, .46), (.46, .44, .09), 'busblue', .03)
             B.rbox((s * 2.30, y - .20, .82), (.46, .07, .66), 'busblue', .03)
             B.bbox((s * 2.30 - .05, y - .05, 0), (s * 2.30 + .05, y + .05, .42), 'char')
             B.tube([(s * 2.14, y - .22, 1.12), (s * 2.14, y - .23, 1.24), (s * 2.44, y - .23, 1.24), (s * 2.44, y - .22, 1.12)], .015, 5, 'tactile')
-        for y in (-2.9, -.82, .82, 2.2) if out else (-2.9, -.35, 2.2):
+        for y in (-2.9, -.35, 2.2):
             B.cyl((s * 2.02, y, 0), (s * 2.02, y, 2.28), .020, .020, 7, 'tactile')
         B.cyl((s * .85, -h, 2.0), (s * .85, h, 2.0), .017, .017, 6, 'tactile')
         for y in (-2.0, .5, 2.6):
             B.cyl((s * .85, y, 2.0), (s * .85, y, 2.36), .013, .013, 5, 'tactile')
         B.bbox((min(x - s * .03, x), -.7, 2.06), (max(x - s * .03, x), .8, 2.34), 'paper')
-        B.merge(text('下  车' if out else '请让座' if s > 0 else '注意扒手', .20, .003, 'red' if s > 0 else 'ink', Matrix.Translation((x - s * .035, .05, 2.2)) @ (FACE_STREET if s > 0 else FACE_RIGHT)))
+        B.merge(text('请让座' if s > 0 else '注意扒手', .20, .003, 'red' if s > 0 else 'ink', Matrix.Translation((x - s * .035, .05, 2.2)) @ (FACE_STREET if s > 0 else FACE_RIGHT)))
     B.prism([(W + .07, 2.42), (W + .07, 2.60), (-W - .07, 2.60), (-W - .07, 2.42), (-1.9, 2.40), (1.9, 2.40)][::1], -h, h, 'pale', axis='y')
     for x in (-1.35, 1.35):
         B.bbox((x - .12, -h + .3, 2.385), (x + .12, h - .3, 2.402), 'lamp')
     B.rbox((0, 0, 2.38), (.9, 1.3, .07), 'steel', .03)
-    return reg(B, name, None)
+    return reg(B, 'busin', None)
 
 
 bus_in()
-bus_in('busexit', True)
-
-
-def busleaf():
-    """Half of the door in that. It hangs from its own edge at the origin, and reaches from there in the direction of travel."""
-    w, H = .665, 2.03
-    B = MB()
-    for y0, y1 in ((0, .06), (w - .06, w)):
-        B.bbox((-.022, y0, .02), (.022, y1, H), 'fog')
-    for z0, z1 in ((.02, .15), (.90, .98), (H - .09, H)):
-        B.bbox((-.022, .06, z0), (.022, w - .06, z1), 'fog')
-    for z0, z1 in ((.15, .90), (.98, H - .09)):
-        B.bbox((-.006, .06, z0), (.006, w - .06, z1), 'glass')
-    B.bbox((-.030, w - .014, .02), (.030, w + .012, H), 'ink')
-    B.tube([(-.022, w - .10, .80), (-.075, w - .10, .84), (-.075, w - .10, 1.30), (-.022, w - .10, 1.34)], .013, 6, 'tactile')
-    return reg(B, 'busleaf', None)
-
-
-busleaf()
 
 
 # ---------------------------------------------------------------------------

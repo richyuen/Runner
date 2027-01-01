@@ -66,23 +66,6 @@ function straps(st: Stage, rng: Rng, from: number, to: number, x: number, y: num
   for (let s = from; s < to; s += step) st.place('strap', s, x, { y, ry: HALF + rng.range(-0.3, 0.3), inst: [rng.next() * 0.99, -1, 0, 3] }, 'wind');
 }
 
-/** A bendy bus with no visible end to it. */
-export function busScenery(st: Stage, rng: Rng, len: number) {
-  for (let c = -57; c < len + 80; c += 6) {
-    st.place('busin', c, 0);
-    for (const side of [1, -1]) {
-      for (const y of [-2.35, -1.35, 0.65, 1.65]) if (rng.chance(0.72)) st.place(rng.pick(SITTING), c + y, side * 2.3, { ry: rng.range(-0.25, 0.25), inst: who(rng, 0.6) }, 'crowd');
-      for (const y of [-0.45, 2.45]) if (rng.chance(0.5)) st.place(rng.pick(HOLDING), c + y, side * 2.16, { ry: -side * HALF + rng.range(-0.5, 0.5), inst: who(rng) }, 'crowd');
-      straps(st, rng, c - 3, c + 3, side * 0.85, 2.0, 0.6);
-    }
-  }
-}
-
-/** What goes past the bus windows. */
-export function busOutside(st: Stage, rng: Rng, len: number) {
-  streetScenery(st, rng, len, { back: 35, ahead: 90 });
-}
-
 /** Metro carriages, joined end to end. */
 export function trainScenery(st: Stage, rng: Rng, len: number) {
   for (let c0 = -57.3; c0 < len + 72; c0 += 19.1) {

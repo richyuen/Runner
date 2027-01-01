@@ -42,7 +42,7 @@ interface Song {
 }
 
 /** Tuning of each pitched sample relative to D. */
-const TUNED: Partial<Record<Instrument, number>> = { bass: 5, pluck: 0, hipluck: 0, stab: 0, keys: 0 };
+const TUNED: Partial<Record<Instrument, number>> = { bass: 5, pluck: 0, hipluck: 0, stab: 0, honk: 0, keys: 0 };
 /** What the evening goes by. */
 export const SLOW_BPM = 72;
 
@@ -124,18 +124,19 @@ export const SONGS: Record<Section, Song | null> = {
     ],
   },
 
-  // half speed, no air: heard through other people's coats
+  // nothing in the street moves but her, so the street plays along: sheet metal under her feet, and everybody's horn
   bus: {
-    root: -2, tone: 3400, hit: 0.8,
+    root: -2, tone: 17000, hit: 1,
     parts: [
-      { i: 'kick', p: ['X.....x...x.....', 'X.....x..x..x...'], v: 1 },
-      { i: 'clap', p: ['........X.......', '........X.....gx'], v: 0.85, wet: 0.1 },
-      { i: 'drum', p: ['..x..x....x..x..', '..x..x..x.x..xx.'], v: 0.42, pan: 0.3 },
-      { i: 'tock', p: 'x...x...x...x...', v: 0.42, pan: -0.3 },
-      { i: 'hat', p: '..x...x...x.g.x.', v: 0.42 },
-      { i: 'bass', p: ['0 . . . . . 0 . . . 1 . . . . .', '0 . . . . . 3 . . 1 . . 0 . -2 .'], v: 1, len: 3.4 },
-      { i: 'pluck', p: ['. . . . 12 . . . . . . . 13 . . .', '. . . . 12 . . . 13 . . 12 . . . .'], v: 0.5, from: 2, pan: 0.2, len: 1 },
-      { i: 'heart', p: ['X...............', '................'], v: 0.45, from: 2 },
+      { i: 'kick', p: ['X..x..x...x..x..', 'X..x..x...x.x.x.'], v: 1 },
+      { i: 'snare', p: ['....X..g.g..X..g', '....X..g.g..X.gx', '....X..g.g..X..g', '....X..g.x.xX.xx'], v: 0.76 },
+      { i: 'clank', p: ['x.x...x.x.x...x.', 'x.x...x.x.x.x.xx'], v: 0.24, pan: -0.38, wet: 0.06 },
+      { i: 'hat', p: 'xgxgxgxgxgxgxgxg', v: 0.3, pan: 0.2 },
+      { i: 'honk', p: ['. . . . . . 12 . 12 . . . . . . .', '. . . . . . 12 . 12 . . 15 . . 12 .', '. . . . . . 12 . 12 . . . . . . .', '. . . 17 . . 15 . 12 . . 12 . 12 . .'], v: 0.34, from: 1, pan: 0.28, len: 1.3, wet: 0.14 },
+      { i: 'honk', p: ['. . . . . . . . . . . . . . . .', '. . . . . . . . . . . . . . 7 .'], v: 0.2, from: 3, pan: -0.6, len: 1.1, wet: 0.3 },
+      { i: 'taiko', p: ['X...............', '......x...x.....'], v: 0.66, from: 2, len: 2.2 },
+      { i: 'bass', p: ['0 . 0 . . 0 . 3 . 0 . . 1 . 0 -2', '0 . 0 . . 0 . 3 . 5 . 3 . 1 . -2'], v: 0.84, len: 1.6 },
+      { i: 'pluck', p: ['12 . . 13 . . 12 . . 7 . . 8 . . 7', '12 . . 13 . . 15 . . 13 . . 12 . 8 7'], v: 0.44, from: 3, pan: -0.2, wet: 0.16 },
     ],
   },
 

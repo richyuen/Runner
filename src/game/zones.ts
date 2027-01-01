@@ -1,8 +1,9 @@
-import type { Section } from '../audio/Sound';
+import type { Section, Sfx } from '../audio/Sound';
 import { clamp, easeOut, lerp, Rng, smooth } from '../core/math';
 import { U } from '../render/uniforms';
 import type { LookName } from '../world/looks';
-import { busOutside, busScenery, type Stair, streetScenery, trainOutside, trainScenery } from '../world/scenery';
+import { BRINK, jamScenery } from '../world/jam';
+import { type Stair, streetScenery, trainOutside, trainScenery } from '../world/scenery';
 import { officeSide, stationSide, streetSide } from '../world/sideview';
 import type { Game } from './Game';
 import { cruise } from './days';
@@ -41,6 +42,10 @@ export interface Zone extends Omit<LevelSpec, 'script'> {
   clear?: readonly (readonly [number, number])[];
   script?: (day: number) => readonly Row[] | undefined;
   ground: (s: number) => number;
+  /** What her feet sound like on it, if not like feet on a pavement. */
+  tread?: Sfx;
+  /** Metres past the end of it where there is nothing more to run on. */
+  brink?: number;
   /** How far ahead and behind to draw. */
   ahead: number;
   /** Furnish the place. Returns what to animate each frame. */
@@ -125,26 +130,31 @@ export const ZONES: Record<ZoneId, Zone> = {
   },
 
   bus: {
-    id: 'bus', glyph: '挤', word: 'Squeeze', place: 'on the bus', look: 'bus', music: 'bus', pace: 0.74, outdoors: true,
-    kinds: ['crowd2', 'crowd3', 'bags', 'nap', 'carpet', 'walker'],
-    spacing: 1.45, seconds: 7.5, lead: 17, tail: 12, fill: 0.85, pack: true, limitX: 2.0, limitY: 1.88, headroom: 0.56, straps: 0.85, ahead: 78, ground: flat,
-    view: { up: 1.88, back: 3.0, at: 1.0, ahead: 7, fov: 78, follow: 0.84 },
-    opening: { turn: 2.88, off: 0.78, up: 1.25, over: 0.11, fov: 46, lean: -0.1, hold: 0.1, swing: 1.3, rise: 0.6 },
+    id: 'bus', glyph: '堵', word: 'Gridlock', place: 'on top of a bus', look: 'roofs', music: 'bus', outdoors: true,
+    kinds: ['r_gap', 'r_aircon', 'r_luggage', 'r_hatch', 'r_light', 'r_sign', 'r_limit', 'r_laundry', 'r_banner', 'r_goods', 'r_water', 'r_folk', 'r_car', 'r_hole'],
+    spacing: 2.75, seconds: 7.5, lead: 22, tail: 18, fill: 0.7, leaps: 0.2, limitX: 3.4, limitY: 9, ahead: 170, ground: flat, tread: 'tin', brink: BRINK,
+    view: { up: 2.9, back: 4.0, at: 0.9, ahead: 9, fov: 72, follow: 0.74 },
+    opening: { turn: 2.82, off: 2.4, up: 0.75, over: 0.05, fov: 60, lean: -0.1, hold: 0.1, swing: 1.4, rise: 0.35 },
+    // from one roof to the next, under what hangs over them, and then there isn't one: everything she needs to know about it
+    script: (day) => [[0.3, 'r_gap', 'r_gap', 'r_gap', 1], ...(day > 1 ? [] : ([[2.1, null, 'r_limit', null, 1], [2.0, null, 'r_hole', null, 2]] as const))],
     setup(g, rng, len) {
-      busScenery(g.stage, rng, len);
-      g.outside.clear();
-      busOutside(g.outside, rng, 260);
-      g.outside.build();
-      let out = 0;
-      let t = 0;
+      const { out, waiting, flocks } = jamScenery(g.stage, rng, len, this.spacing, g.level.obstacles, this.ahead);
+      g.vehicles = out;
+      g.waiting = waiting;
+      let next = 0.6;
       return (dt, s) => {
-        t += dt;
-        const brake = smooth(len - 26, len - 6, s);
-        out += (g.player.speed + lerp(15, 2, brake)) * dt;
-        g.showOutside(out % 250, s, -0.92);
-        U.uSway.value.set(Math.sin(t * 1.9) * 0.1 + Math.sin(t * 5.3) * 0.03, -brake * 0.24 - Math.max(0, Math.sin(t * 0.9)) * 0.05, 0.014);
-        U.uBend.value.x = Math.sin(t * 0.8) * 0.0011;
-        U.uBend.value.y = 0;
+        wander(s + 120, 0.0003, 0);
+        waiting.update(dt);
+        for (const f of flocks) {
+          // the faster she comes, the sooner they think better of it
+          if (f.s - s < 5 + g.player.speed * 0.5 && f.s > s - 2 && f.scare(g.player.x)) g.audio.sfx('flap', 0.8, 0.9 + Math.random() * 0.25);
+          f.update(dt);
+        }
+        // none of it goes anywhere, and all of it has its engine running
+        next -= dt;
+        if (next > 0) return;
+        next = 0.3 + Math.random() * 1.6;
+        g.audio.sfx('horn', 0.12 + 0.22 * Math.random(), 0.6 + Math.random() * 0.9);
       };
     },
   },
