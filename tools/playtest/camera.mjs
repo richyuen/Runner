@@ -1,7 +1,8 @@
 // Checks that the camera never ends up inside anything, that she is never out of sight for long, and never off the page.
 // The stretches seen from the side are looked at on three shapes of page, and there it also says how long she has from
-// something coming onto the page until she gets to it. Where there are lanes it checks that the view never jumps, from
-// the first moment until well after time has run out, and never runs up to her, with plenty of bumps along the way.
+// something coming onto the page until she gets to it. With plenty of bumps along the way, it then checks that the view
+// never jumps, from the first moment until well after time has run out: that it never runs up to her where there are
+// lanes, and that she is never thrown across the page from the side.
 //   node tools/playtest/camera.mjs [days] [seeds]
 import { launch, open } from './browser.mjs';
 
@@ -10,10 +11,11 @@ const ZONES = ['street', 'bike', 'bus', 'station', 'train', 'office'];
 const SIDE = ['street', 'station', 'office'];
 const PAGES = [[320, 180], [201, 327], [422, 170]];
 // what counts as a jump: this much faster or slower than the frame before, in metres (apart from what time slowing down
-// does to everything), degrees and degrees of zoom; or that much bigger or smaller than she was a tenth of a second ago
-const JUMP = [0.25, 2, 2, 0.12];
+// does to everything), degrees and degrees of zoom; that much bigger or smaller than she was a tenth of a second ago; or,
+// from the side, that much of the page away from where she was on it in the frame before (running takes her past a hundredth)
+const JUMP = [0.25, 2, 2, 0.12, 0.03];
 const jobs = ZONES.flatMap((zone) => Array.from({ length: +days }, (_, d) => Array.from({ length: +seeds }, (_, s) => ({ zone, day: d + 1, seed: s * 13 + 3, size: PAGES[SIDE.includes(zone) ? (s + d) % 3 : 0] }))).flat());
-const rough = ZONES.filter((z) => !SIDE.includes(z)).flatMap((zone) => Array.from({ length: +days }, (_, d) => Array.from({ length: +seeds }, (_, s) => ({ zone, day: d + 1, seed: s * 17 + 5, size: PAGES[(s + d) % 3] }))).flat());
+const rough = ZONES.flatMap((zone) => Array.from({ length: +days }, (_, d) => Array.from({ length: +seeds }, (_, s) => ({ zone, day: d + 1, seed: s * 17 + 5, size: PAGES[(s + d) % 3] }))).flat());
 const out = {};
 const steady = {};
 const go = async (p, size, k, n) => {
@@ -94,14 +96,18 @@ const go = async (p, size, k, n) => {
       g.seed = seed;
       g.warp(zone, day, false);
       g.update(1 / 60);
-      g.bot.slip = 0.3;
+      g.bot.slip = 0.65;
+      g.hits = 0;
       const { cam } = g.rig;
-      const r = { frames: 0, hits: 0, jumps: 0, most: [0, 0, 0, 0], low: 99, high: 0, when: [] };
-      const at = [], turn = cam.quaternion.clone(), way = [], zoom = [], big = [];
+      const { side } = g.zone;
+      const r = { frames: 0, hits: 0, jumps: 0, most: [0, 0, 0, 0, 0], low: 99, high: 0, when: [] };
+      const at = [], turn = cam.quaternion.clone(), way = [], zoom = [], big = [], place = [];
+      // time runs out towards the end of the way, and every other time because she ran into something
+      const [short, over] = (seed % 2 ? [0.4, 0.92] : [1, 0.7]).map((k) => k * g.level.length);
       for (let i = 0, late = 0; i < 60 * 60 && late < 150; i++) {
         // the words that come down on the page then are meant to shake it
         if (g.state === 'late') g.juice.trauma = late++ && 0;
-        else g.left = g.player.s > g.level.length * 0.7 ? 0.001 : 59;
+        else g.left = g.player.s > over ? 0.001 : g.player.s > short ? 0.3 : 59;
         const before = g.gdt;
         g.update(1 / 60);
         if (g.zone.id !== zone || g.player.s >= g.level.length) break;
@@ -111,23 +117,28 @@ const go = async (p, size, k, n) => {
         turn.copy(cam.quaternion);
         zoom.unshift(cam.fov);
         const on = !g.leading && !late && g.intro > 2;
-        if (on) big.unshift(1 / (Math.tan(cam.fov / 114.6) * -at[0].clone().set(g.rig.herX, 1, -g.player.s).applyMatrix4(cam.matrixWorldInverse).z));
+        const her = at[0].clone().set(side ? 0 : g.rig.herX, 1, -g.player.s);
+        if (on) big.unshift(1 / (Math.tan(cam.fov / 114.6) * -her.clone().applyMatrix4(cam.matrixWorldInverse).z));
+        place.unshift(her.project(cam).x / 2);
         if (at.length < 4) continue;
         const step = at[0].clone().addScaledVector(at[1], -2).add(at[2]);
+        // in and out of the page shows in her size
+        if (side) step.x = 0;
         step.z = Math.max(0, Math.abs(step.z) - Math.abs((g.gdt - before) * Math.max(Math.abs(g.rig.pace), Math.abs(g.player.speed))));
-        const by = [step.length(), way[0].distanceTo(way[1]), Math.abs(zoom[0] - 2 * zoom[1] + zoom[2]), on && big.length > 6 ? Math.abs(big[0] / big[6] - 1) : 0];
+        const by = [step.length(), way[0].distanceTo(way[1]), Math.abs(zoom[0] - 2 * zoom[1] + zoom[2]), on && big.length > 6 ? Math.abs(big[0] / big[6] - 1) : 0, side && (on || late) ? Math.abs(place[0] - place[1]) : 0];
         r.frames++;
         by.forEach((v, n) => (r.most[n] = Math.max(r.most[n], v)));
         if (by.some((v, n) => v > JUMP[n])) { r.jumps++; if (r.when.length < 2) r.when.push(`day ${day} seed ${seed} ${i}${late ? ' late' : ''}: ${by.map((v) => v.toFixed(2))}`); }
         if (on) { r.low = Math.min(r.low, cam.position.y); r.high = Math.max(r.high, cam.position.y); }
       }
       r.hits = g.hits;
+      r.broke = g.state === 'late' && !!(seed % 2) && g.player.s < over ? 1 : 0;
       g.bot.slip = 0;
       Math.random = random;
       return r;
     }, { ...j, JUMP });
-    const o = (steady[j.zone] ??= { frames: 0, hits: 0, jumps: 0, most: [0, 0, 0, 0], low: 99, high: 0, when: [] });
-    o.frames += r.frames; o.hits += r.hits; o.jumps += r.jumps; o.low = Math.min(o.low, r.low); o.high = Math.max(o.high, r.high); o.when.push(...r.when);
+    const o = (steady[j.zone] ??= { frames: 0, hits: 0, broke: 0, jumps: 0, most: [0, 0, 0, 0, 0], low: 99, high: 0, when: [] });
+    o.frames += r.frames; o.hits += r.hits; o.broke += r.broke; o.jumps += r.jumps; o.low = Math.min(o.low, r.low); o.high = Math.max(o.high, r.high); o.when.push(...r.when);
     r.most.forEach((v, n) => (o.most[n] = Math.max(o.most[n], v)));
   }
 };
@@ -143,7 +154,7 @@ await Promise.all(PAGES.flatMap((size, i) => Array.from({ length: i ? 1 : 3 }, (
   }
 }));
 console.table(Object.fromEntries(ZONES.map((z) => [z, { frames: out[z].frames, 'inside %': +((100 * out[z].inside) / out[z].frames).toFixed(2), 'hidden %': +((100 * out[z].hidden) / out[z].frames).toFixed(2), 'longest hidden s': +out[z].worst.toFixed(2), 'off the page %': +((100 * out[z].off) / out[z].frames).toFixed(2), 'warning s': out[z].notice < 9 ? +out[z].notice.toFixed(2) : '-', what: JSON.stringify(out[z].by).slice(0, 90) }])));
-console.table(Object.fromEntries(Object.entries(steady).map(([z, o]) => [z, { frames: o.frames, bumps: o.hits, jumps: o.jumps, 'biggest m': +o.most[0].toFixed(2), 'biggest °': +o.most[1].toFixed(1), 'biggest zoom °': +o.most[2].toFixed(1), 'her size %': +(100 * o.most[3]).toFixed(1), 'height m': `${o.low.toFixed(2)} to ${o.high.toFixed(2)}` }])));
+console.table(Object.fromEntries(Object.entries(steady).map(([z, o]) => [z, { frames: o.frames, bumps: o.hits, 'ended by one': o.broke, jumps: o.jumps, 'biggest m': +o.most[0].toFixed(2), 'biggest °': +o.most[1].toFixed(1), 'biggest zoom °': +o.most[2].toFixed(1), 'her size %': +(100 * o.most[3]).toFixed(1), 'her place %': SIDE.includes(z) ? +(100 * o.most[4]).toFixed(1) : '-', 'height m': `${o.low.toFixed(2)} to ${o.high.toFixed(2)}` }])));
 for (const [z, o] of Object.entries(steady)) if (o.jumps) console.log('JUMPS', z, o.when.slice(0, 4).join(' | '));
 const seen = [...new Set(errors)].filter((e) => !/404/.test(e));
 if (seen.length) console.log('ERRORS', seen.slice(0, 5));

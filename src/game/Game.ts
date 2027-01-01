@@ -121,6 +121,8 @@ export class Game {
   private first = 0;
   private tickHead = 0;
   private inv = 0;
+  /** Metres she has yet to be put back, out of what she ran into. */
+  private into = 0;
   private flings: Fling[] = [];
   private second = 0;
   private combo = 0;
@@ -420,6 +422,7 @@ export class Game {
     this.flings.length = 0;
     this.bits.clear();
     this.inv = 0.4;
+    this.into = 0;
     this.intro = 0;
     // it has to be there by the time she is half-way to the first thing in her way
     this.early = z.opening ? Math.max(0, z.opening.hold + z.opening.swing - this.level.path[0]!.s / speed / 2) : 0;
@@ -478,6 +481,7 @@ export class Game {
       if (Math.random() < dt * 40) this.bits.spark(p.x, this.hop + z.ground(p.s) + 0.9, -p.s + 0.3, 1, p.speed * 0.4, 1.2);
     }
     p.update(dt, this.rush > 0 ? 1.32 : 1);
+    this.recoil(real);
     this.dist += p.s - p.prevS;
     const mult = this.mult;
     this.scoreV += (p.s - p.prevS) * mult;
@@ -546,7 +550,7 @@ export class Game {
         continue;
       }
       const c = contact(p, o);
-      if (c === 'none') continue;
+      if (c === 'none' || this.into > 0.03) continue;
       if (c === 'top') {
         p.jump(0.92, true);
         this.style('Bounce', 40);
@@ -642,9 +646,9 @@ export class Game {
       lost = cost('crash', this.day);
       p.trip(0.12);
       p.speed = -4.5;
-      // where there are lanes it is what she ran into that gives way: if she did, the whole page would jump
-      const into = p.s - (o.s - o.kind.l - 0.25);
-      if (this.zone.side) p.s -= Math.max(0, into);
+      // where there are lanes it is what she ran into that gives way, and from the side it is she who does
+      const into = Math.max(0, p.s - (o.s - o.kind.l - 0.25));
+      if (this.zone.side) this.into = into;
       else this.shove(o, into);
       if (w === 'ride') {
         // there is no way round it: she picks herself up and climbs over
@@ -720,9 +724,15 @@ export class Game {
     this.hud.pop('Smash', 'good');
   }
 
+  /** Back out of what she ran into. Time has all but stopped for her by then, but it still has to be seen to happen. */
+  recoil(real: number) {
+    const by = this.into * (1 - Math.exp(-18 * real));
+    this.into -= by;
+    this.player.s -= by;
+  }
+
   /** Further along the road by so much. */
   private shove(o: Obstacle, by: number) {
-    if (by <= 0) return;
     o.s += by;
     for (const q of o.props) {
       q.s += by;
@@ -1021,7 +1031,7 @@ export class Game {
       // it opens right up close, and pulls out on the beat
       const close = this.juice.calm ? 0 : 1 - easeInOut(clamp((this.intro - 0.9 * BEAT) / (1.5 * BEAT)));
       this.leading = close > 0.2;
-      this.rig.side(dt, { s: p.s, y: p.y, speed: p.speed, rush: this.rush > 0 ? 1 : 0, ground: z.ground, close });
+      this.rig.side(real, { dt, s: p.s, y: p.y, speed: p.speed, rush: this.rush > 0 ? 1 : 0, ground: z.ground, close });
       FX.shutter = 1 / (this.rush > 0 ? 46 : 72);
       this.drift.set(0, 0, -p.speed);
       this.focus.set(-3, z.ground(p.s + 5), -p.s - 6);

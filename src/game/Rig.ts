@@ -50,6 +50,8 @@ export interface ChaseState {
 }
 
 export interface SideState {
+  /** How much time has gone by for her, which is less when time is slow. */
+  dt: number;
   s: number;
   /** How far off the ground she is. */
   y: number;
@@ -88,10 +90,12 @@ const BACK = 24;
 const ASIDE = 0.36;
 /** How fast it can be made to get out of the way of something, in metres a second. */
 const PUSH = 6;
-/** How soon the camera gives in to being slowed down or hurried along: the more, the sooner. */
-const WEIGHT = 12;
+/** How soon the camera gives in to being slowed down or hurried along: the more, the sooner. From the side it can take its time. */
+const WEIGHT = { behind: 12, side: 5 };
 /** How much nearer to her it may get when she is stopped short, as a part of how far behind her it is. */
 const NEARER = 0.15;
+/** From the side, how far she may drop back on the page then, as a part of how far in from the edge of it she is. */
+const DROP = 0.35;
 /** Her head, as she runs or rides: metres up, and in front of where she is. It bobs, and the camera does not. */
 const HEAD = { up: 1.25, on: 0.22 };
 /** Past the feet of the last towers on the title, which are further off than their tops: the camera looks down on them. */
@@ -108,8 +112,9 @@ export class Rig {
   /** How much further along it is than it should be, and where she was when that was last worked out. */
   private over = 0;
   private was = 0;
-  /** How far behind her it should be. */
-  private behind = 4;
+  private weight = WEIGHT.behind;
+  /** Metres it may run on for when she is stopped short. */
+  private spare = 0;
   private roll = new Spring(0, 2.6, 0.5);
   private dip = new Spring(0, 5.5, 0.38);
   private fov = new Spring(0, 3.2, 0.7);
@@ -155,36 +160,38 @@ export class Rig {
     const fresh = Number.isNaN(this.x);
     const near = c.near ?? { off: 6.4, eye: 1, at: aspect > 1 ? 0.4 : 0.5, foot: aspect > 1 ? 0.2 : 0.45 };
     const off = lerp(BACK, near.off, c.close);
-    this.hurry = fresh ? c.rush : damp(this.hurry, c.rush, 7, dt);
+    this.hurry = fresh ? c.rush : damp(this.hurry, c.rush, 7, c.dt);
     const wide = page.wide * (1 + 0.1 * this.hurry);
     const across = (wide * off) / BACK;
     const high = across / aspect;
     // over a drop it looks where she is going, and it goes up with her when she is on top of something, though not all the way
     const here = c.ground(c.s);
     const wy = lerp((here + c.ground(c.s + 6)) / 2 + Math.min(c.y, 4) * 0.22, here + c.y, c.close);
-    this.y = fresh ? wy : damp(this.y, wy, 5, dt);
-    this.pace = fresh ? c.speed : damp(this.pace, c.speed, 3, dt);
+    this.y = fresh ? wy : damp(this.y, wy, 5, c.dt);
     this.x = 0;
     if (fresh) {
       this.roll.set(0);
       this.dip.set(0);
       this.fov.set(0);
+      this.jolt = 0;
     }
-    // stopped short, she drops back a little on the page before it catches up with her
-    const back = clamp((this.pace - c.speed) * 0.1, -1, 0.35 * page.at * wide);
+    // stopped short, she drops back a little on the page before it does the same
+    this.weight = WEIGHT.side;
+    this.spare = DROP * page.at * wide;
+    const on = this.glide(dt, c.dt, c.s, c.speed, fresh);
     const calm = this.juice.calm ? 0.25 : 1;
-    const j = this.juice.trauma * this.juice.trauma * off * 0.03;
+    const j = (this.jolt = damp(this.jolt, this.juice.trauma * this.juice.trauma, 20, dt)) * off * 0.012;
     const n = (k: number, f: number) => Math.sin(this.time * f + k * 5.1) * 0.6 + Math.sin(this.time * f * 2.17 + k * 9.7) * 0.4;
-    const dip = this.dip.update(0, dt);
-    const punch = 1 + this.fov.update(0, dt) * 0.006;
+    const dip = this.dip.update(0, c.dt);
+    const punch = 1 + this.fov.update(0, c.dt) * 0.006;
     const eye = lerp(2.2, near.eye, c.close);
     const at = lerp(page.at, near.at, c.close);
     const foot = lerp(page.foot, near.foot, c.close);
     this.cam.near = 1;
-    this.cam.position.set(off, this.y + eye + dip * 0.05 + n(2, 47) * j + n(5, 1.7) * 0.05 * calm, -(c.s + (0.5 - at) * across + back * (1 - c.close)) + n(1, 41) * j + n(4, 1.3) * 0.08 * calm);
+    this.cam.position.set(off, this.y + eye + dip * 0.05 + n(2, 28) * j + n(5, 1.7) * 0.05 * calm, -(c.s + (0.5 - at) * across + on * (1 - c.close)) + n(1, 25) * j + n(4, 1.3) * 0.08 * calm);
     this.cam.up.set(0, 1, 0);
     this.cam.lookAt(_t.copy(this.cam.position).setX(-100));
-    this.cam.rotateZ(n(3, 37) * j * 0.05);
+    this.cam.rotateZ(n(3, 22) * j * 0.05);
     this.setFov((Math.atan((high * punch) / 2 / off) * 360) / Math.PI, foot - 0.5 + eye / high);
     U.uBack.value = off;
   }
@@ -192,7 +199,7 @@ export class Rig {
   /**
    * It has some weight to it: when she is stopped short it glides on a little before it does the same, though it brakes
    * in good time not to run up to her. When time slows down so does the camera: `dt` of it goes by in `real` seconds.
-   * Returns how much nearer to her that brings it.
+   * Returns how much further along than it should be that brings it.
    */
   glide(real: number, dt: number, s: number, speed: number, fresh = false) {
     if (fresh) {
@@ -203,11 +210,11 @@ export class Rig {
     const n = Math.max(1, Math.ceil(real / 0.004));
     const h = real / n;
     const gone = (s - this.was) / n;
-    const room = this.behind * NEARER;
+    const { weight } = this;
     for (let i = 0; i < n; i++) {
       const gain = this.pace - speed;
-      let brake = WEIGHT * WEIGHT * this.over + 2 * WEIGHT * gain;
-      if (gain > 0) brake = Math.max(brake, Math.min((gain * gain) / (2 * Math.max(room - this.over, 1e-3)), gain / h));
+      let brake = weight * weight * this.over + 2 * weight * gain;
+      if (gain > 0) brake = Math.max(brake, Math.min((gain * gain) / (2 * Math.max(this.spare - this.over, 1e-3)), gain / h));
       this.pace -= brake * h;
       this.over += (this.pace * dt) / n - gone;
     }
@@ -224,7 +231,9 @@ export class Rig {
     this.cam.near = NEAR;
     const v = c.view;
     const tall = this.aspect < 1 ? clamp((1 - this.aspect) / 0.55) : 0;
-    const back = (this.behind = v.back + tall * 1.5);
+    const back = v.back + tall * 1.5;
+    this.weight = WEIGHT.behind;
+    this.spare = back * NEARER;
     const up = Math.min(v.up + tall * 0.35, c.limitY);
     const fresh = Number.isNaN(this.x);
     const follow = lerp(v.follow, 0.92, tall);

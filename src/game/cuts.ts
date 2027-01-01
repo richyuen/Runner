@@ -727,6 +727,7 @@ export class Cuts extends Stagecraft {
       g.lateFor += dt;
       const t = g.lateFor;
       v *= Math.exp(-2.6 * g.gdt);
+      g.recoil(dt);
       p.s = Math.min(p.s + v * g.gdt, wall);
       if (p.s >= wall) v = 0;
       g.tumble(g.gdt);
@@ -748,7 +749,7 @@ export class Cuts extends Stagecraft {
       const k = easeInOut(clamp(t / 1.5));
       const hy = g.zone.ground(p.s);
       // from the side it stays there, and goes in to where the words and the card leave room for her
-      if (side) g.rig.side(dt, { s: p.s, y: p.y, speed: v, rush: 0, ground: g.zone.ground, close: k, near: this.raised ? { off: 5, eye: 0.7, at: 0.5, foot: 0.44 } : { off: 130 / wide, eye: 0.7, at: 0.465 + 0.05 * Math.min(0, g.rig.aspect - 1.78), foot: 0.17 } });
+      if (side) g.rig.side(dt, { dt: g.gdt, s: p.s, y: p.y, speed: v, rush: 0, ground: g.zone.ground, close: k, near: this.raised ? { off: 5, eye: 0.7, at: 0.5, foot: 0.44 } : { off: 130 / wide, eye: 0.7, at: 0.465 + 0.05 * Math.min(0, g.rig.aspect - 1.78), foot: 0.17 } });
       else {
         const on = g.rig.glide(dt, g.gdt, p.s, v);
         const round = lerp(turn, Math.atan2(cx - x0, 2.6), k);
@@ -761,7 +762,8 @@ export class Cuts extends Stagecraft {
       if (t > 0.45 && !shown) {
         shown = true;
         g.sfx('stamp');
-        g.juice.shake(0.8);
+        // from further off it takes more for the page to feel it
+        g.juice.shake(side ? 1.2 : 0.8);
         g.hud.late({ days: g.days, day: g.day, dist: g.dist, score: g.scoreV, best: g.best.score, better, where });
       }
     }
