@@ -2,13 +2,13 @@
 
 It is 8:59:30 and work starts at nine. An endless commute in ink and orange, for the browser.
 
-![Twelve moments from the game: the title, brushing her teeth, jumping down the stairwell, running over parked cars in the street, a bike, a bus, the station, the train, across the desks in the office, rain, snow, and arriving late](docs/shots.jpg)
+![Fifteen moments from the game: the title, brushing her teeth, jumping down the stairwell, running over parked cars in the street, a bike, a bus, the station, the train, across the desks in the office, pushing the day's paper up a hill, walking home under houses that lean over to look, a cat with its paw on her cheek, rain, snow, and arriving late](docs/shots.jpg)
 
-The look and the pace come from the first minute of [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, a cut every other beat, and drums at 184 beats a minute. No footage, drawings or music from it are used: everything here was made for the game.
+The look, the pace and the story come from [this animated short](https://www.youtube.com/watch?v=je7pE4XF3zQ): grey ink-and-wash, one orange hat, a cut every other beat and drums at 184 beats a minute on the way to work, and less than half that speed once she is there. No footage, drawings or music from it are used: everything here was made for the game.
 
 ## Play
 
-**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. The first visit loads about 4 MB.
+**[Play it in your browser](https://richyuen.github.io/Runner/)**, on a computer or a phone. The first visit loads about 4 MB before you can start, and another 1.5 MB while you play.
 
 To run it on your own computer you need [Node](https://nodejs.org) 20.19 or newer. The models are already built, so you do not need Blender.
 
@@ -38,6 +38,7 @@ Calm mode takes out the camera shake, the flashes and the surprise cuts. It star
 - **Each day** is six legs: street, bike, bus, station, train, office. Finishing a leg buys time. Every day is faster, gives you less time back, and has its own weather.
 - **The view changes** from leg to leg. On the bike, the bus and the train you are behind her, with three lanes to choose from. The street, the station and the office are seen from the side, as they are in the film, and there the only way is forwards: over things, under them, or along the top. Cars, benches, news-stands, desks and cabinets all bear her weight.
 - **The first day** is for finding your feet. It runs slower, leaves more room between things, takes less off the clock for a mistake, and says what to do and when. Until a move has worked, the world waits for you to make it. From the second day on there are no hints, and the rest of the help fades bit by bit.
+- **After work** comes the evening: what the day was like, the way home, and who is waiting there. The first time you see all of it, which takes about half a minute. Later evenings are a few scenes long, and never the same two days running. Tap or press space for the next scene, and twice to go straight to the next morning.
 
 There is always a way through. Where there are lanes, the level builder walks a safe route first and then fills in everything around it. From the side, it strings together moves that it has worked out from her speed and the height of her jump.
 
@@ -51,7 +52,7 @@ To host a copy somewhere else:
 npm run build
 ```
 
-That writes about 14 MB of static files to `dist/`. They work from any folder on any web host.
+That writes about 17 MB of static files to `dist/`. They work from any folder on any web host.
 
 ## How it is made
 
@@ -86,7 +87,7 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 
 | Command | What it tells you |
 |---|---|
-| `node tools/playtest/controls.mjs` | whether every key, swipe, button and menu works |
+| `node tools/playtest/controls.mjs` | whether every key, swipe, button and menu works, and skipping and pausing in the evening |
 | `node tools/playtest/speed.mjs "go&seed=5" 45` | real-time frame rate, and where any hitches are |
 | `node tools/playtest/camera.mjs` | whether the camera ever goes inside something and, from the side, how long you get to see what is coming on a page of any shape |
 | `node tools/playtest/days.mjs 8 10` | how far players of every standard would get, from perfect to fast asleep |
@@ -95,8 +96,9 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 | `node tools/playtest/fits.mjs` | whether every screen fits and her face stays in view, on pages from a small phone's to a very wide desktop's |
 | `node tools/playtest/screens.mjs out/` | pictures of the overlay at desktop and phone sizes |
 | `node tools/playtest/listen.mjs out/` | loudness, balance and spectrograms of the music |
+| `node tools/playtest/hear.mjs out/ "evening=0" 34` | how loud any stretch of the game is, music and effects together, and what is making the noise |
 
-To jump straight somewhere, add a query to the address: `?zone=office&day=5`, plus `&auto` to have it play itself.
+To jump straight somewhere, add a query to the address: `?zone=office&day=5`, plus `&auto` to have it play itself. `?evening=0` shows the first evening, 1 to 6 the later ones, and `?evening=street paw` just those scenes.
 
 ## Credits
 

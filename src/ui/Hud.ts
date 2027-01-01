@@ -20,8 +20,8 @@ export interface LateReport {
 }
 
 const STOPS = 6;
-/** Seven o'clock is for other people. */
-const NINE = 360000;
+/** In hundredths of a second. */
+const HOUR = 360000;
 const WEEKDAYS = '一二三四五六';
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 21.5 13h-6v8.5h-7V13h-6z"/></svg>';
 const TURN = { up: 0, right: 90, down: 180, left: 270 } as const;
@@ -86,6 +86,7 @@ const TEMPLATE = /* html */ `
 <div class="slam" aria-hidden="true"><span class="glyph" lang="zh"></span><span class="word inked"></span></div>
 <div class="pops" aria-live="off"></div>
 <div class="hint" hidden><span class="cap"></span><span class="act inked"></span></div>
+<p class="pass inked" hidden><span class="keys">Space to skip</span><span class="taps">Tap to skip</span></p>
 <button class="hold" type="button" data-act="pause" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h5v18H5zM14 3h5v18h-5z"/></svg></button>
 
 <section class="title" hidden>
@@ -141,7 +142,7 @@ export class Hud {
     el.innerHTML = TEMPLATE;
     this.pops = this.q('.pops');
     const face = this.q('.face');
-    for (const c of '8:59:30.00') {
+    for (const c of '08:59:30.00') {
       const s = document.createElement(c === ':' || c === '.' ? 'i' : 'b');
       s.textContent = c;
       face.append(s);
@@ -210,18 +211,22 @@ export class Hud {
 
   // ---------------------------------------------------------------- while running
 
+  /** What the clock says, in hundredths since midnight. */
+  private tell(t: number) {
+    const text = [Math.floor(t / HOUR) % 24, Math.floor(t / 6000) % 60, Math.floor(t / 100) % 60, t % 100].map((n) => String(n).padStart(2, '0')).join('');
+    this.digits.forEach((d, i) => {
+      if (d.textContent !== text[i]) d.textContent = text[i]!;
+    });
+    this.digits[0]!.hidden = text[0] === '0';
+  }
+
+  /** `left` is how long it is until nine o'clock. */
   clock(left: number, running: boolean) {
     const cs = Math.max(0, Math.floor(left * 100 + 1e-6));
     this.el.classList.add('on');
     if (cs === this.cs) return;
     this.cs = cs;
-    const t = NINE - cs;
-    const m = Math.floor(t / 6000) % 60;
-    const s = Math.floor(t / 100) % 60;
-    const text = `${8 + Math.floor(t / NINE)}${String(m).padStart(2, '0')}${String(s).padStart(2, '0')}${String(t % 100).padStart(2, '0')}`;
-    this.digits.forEach((d, i) => {
-      if (d.textContent !== text[i]) d.textContent = text[i]!;
-    });
+    this.tell(9 * HOUR - cs);
     const low = cs < 1000;
     this.el.classList.toggle('low', low);
     const sec = Math.ceil(cs / 100);
@@ -233,6 +238,26 @@ export class Hud {
       this.q('.face').animate([{ transform: 'scale(1.16)' }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.9,.3,1)' });
       c.animate([{ transform: 'scale(1.7)', opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.2,.9,.3,1)' });
     }
+  }
+
+  /** After work nobody counts the seconds: only what day it is, what time, and how far it is to her bed. */
+  evening(on: boolean) {
+    this.el.classList.toggle('evening', on);
+    this.cs = this.sec = -1;
+    if (!on) return this.show('.pass', false);
+    this.el.classList.add('on');
+    this.el.classList.remove('low');
+    this.q('.count').textContent = '';
+  }
+
+  /** Any time of day, in hours. */
+  hour(h: number) {
+    this.tell(Math.floor((((h % 24) + 24) % 24) * 60) * 6000);
+  }
+
+  /** That there is no need to watch all of it. */
+  pass(on: boolean) {
+    this.show('.pass', on);
   }
 
   /** `flow` is how far she is towards the next step of the multiplier, 0..1. */
@@ -420,6 +445,9 @@ export class Hud {
 
   onTime(days: readonly DayRecord[], spare: number, bonus: number, score: number) {
     this.card(days, [['Score', count(score)]]);
+    // nobody is counting any more
+    this.q('.count').textContent = '';
+    this.sec = -1;
     this.verdict('fine', '准时', 'On time', `${spare.toFixed(1)} s to spare\nBonus ${count(bonus)}`);
   }
 
@@ -429,6 +457,7 @@ export class Hud {
     this.show('.hold', true);
     this.show('.title', false);
     this.hint(null);
+    this.evening(false);
     this.pops.replaceChildren();
     this.el.classList.remove('over', 'low', 'titled');
   }

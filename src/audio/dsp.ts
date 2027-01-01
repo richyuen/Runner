@@ -82,6 +82,14 @@ function sweep(seconds: number, f: (t: number) => number, amp: (t: number) => nu
     return sin(p * TAU) * amp(t);
   });
 }
+/** The same with an edge to it. */
+function sawn(seconds: number, f: (t: number) => number, amp: (t: number) => number): Wave {
+  let p = 0;
+  return make(seconds, (t) => {
+    p += f(t) / SR;
+    return saw(p) * amp(t);
+  });
+}
 const hiss = (seconds: number, amp: (t: number) => number) => make(seconds, (t) => noise() * amp(t));
 /** A struck object: partials with their own decays. */
 const struck = (seconds: number, parts: readonly (readonly [freq: number, gain: number, decay: number])[]) =>
@@ -141,7 +149,7 @@ export function room(seconds: number, dark: number): [Wave, Wave] {
 
 export type Instrument =
   | 'kick' | 'taiko' | 'drum' | 'snare' | 'clap' | 'wood' | 'tock' | 'hat' | 'open' | 'clank' | 'bass' | 'pluck' | 'hipluck' | 'stab' | 'type' | 'ratchet' | 'heart' | 'ding'
-  | 'cymbal' | 'gong' | 'impact' | 'riser' | 'drone' | 'strings';
+  | 'cymbal' | 'gong' | 'impact' | 'riser' | 'drone' | 'strings' | 'hum' | 'keys';
 
 /** What the drummer, and everyone else, has to hand. */
 export const INSTRUMENTS: Record<Instrument, () => Wave> = {
@@ -207,6 +215,22 @@ export const INSTRUMENTS: Record<Instrument, () => Wave> = {
     const len = (60 / 184) * 4;
     return level(tremolo(Math.round(587.33 * len) / len, len, 16 / len), 0.7, 0.002);
   },
+  // an empty building. Each one fades in while the last one fades out, a bar later, so that it never stops
+  hum: () => {
+    const bar = (60 / 72) * 4;
+    const fade = (x: number) => pow(0.5 - 0.5 * Math.cos(Math.PI * min(1, max(0, x))), 0.7);
+    return level(filter(make(bar * 1.5, (t) => {
+      let v = 0;
+      for (const [f, g] of [[73.42, 1], [110.13, 0.5], [146.83, 0.3]] as const) for (const d of [0.9975, 1.0021]) v += saw(f * d * t) * g;
+      return v * fade((t / bar) * 2) * fade(3 - (t / bar) * 2);
+    }), 'lp', (t) => 310 + 70 * sin(TAU * 0.31 * t), 0.9), 0.6, 0.001);
+  },
+  // an upright piano with a blanket over it, so as not to wake anybody
+  keys: () => level(mix([make(2.6, (t) => {
+    let v = 0;
+    for (const [k, g, d] of [[1, 1, 1.5], [2.001, 0.5, 2.3], [3.003, 0.24, 3.4], [4.008, 0.13, 4.8], [5.015, 0.07, 6.5]] as const) v += (sin(TAU * 293.66 * k * t) + 0.6 * sin(TAU * 294.13 * k * t + 0.4)) * g * exp(-t * d);
+    return v * min(1, t * 260);
+  }), 1], [filter(hiss(0.06, (t) => exp(-t * 75)), 'lp', 700), 1.4]), 0.8, 0.3),
 };
 
 const whoosh = (seconds: number, from: number, to: number, q = 1.1) =>
@@ -271,4 +295,39 @@ export const EFFECTS: Record<string, () => Wave> = {
     ...[0.09, 0.14, 0.17, 0.25, 0.31, 0.42, 0.55].map((at, i) => [INSTRUMENTS[i % 3 ? 'wood' : 'tock'](), 0.24 - i * 0.026, at] as const)), 1.9), 0.98),
   // four strokes to a beat, there and back again
   brush: () => level(filter(make(0.32, (t) => noise() * pow(Math.abs(sin((Math.PI * t) / 0.0815)), 0.7) * (0.6 + 0.4 * noise())), 'bp', (t) => (floor(t / 0.0815) % 2 ? 3100 : 4300), 1.2), 0.6),
+
+  // ---------------------------------------------------------------- after nine
+
+  // a ton of paper, uphill
+  roll: () => {
+    const going = (t: number) => min(1, t * 3) * min(1, (2.4 - t) * 1.6);
+    return level(mix(
+      [filter(make(2.4, (t) => noise() * (0.55 + 0.45 * sin(TAU * 1.9 * t - 1)) * going(t)), 'lp', 210), 1.6],
+      [filter(make(2.4, (t) => noise() * pow(max(0, sin(TAU * 1.9 * t) * sin(TAU * 7.3 * t)), 3) * going(t)), 'bp', 2900, 0.8), 0.5]), 0.9, 0.05);
+  },
+  // and a hundred sheets of it in the air
+  paper: () => level(filter(make(0.9, (t) => noise() * pow(abs(sin(TAU * (15 - 7 * t) * t)), 2.2) * exp(-t * 3.6) * min(1, t * 80)), 'bp', (t) => 4600 - 2200 * t, 0.7), 0.75, 0.05),
+  // it never goes in the first time
+  key: () => level(mix(
+    ...[0, 0.06, 0.15].map((d, i) => [mix([struck(0.06, [[2960, 1, 90], [4410, 0.6, 120], [6120, 0.3, 160]]), 0.5], [filter(hiss(0.04, (t) => exp(-t * 110)), 'bp', 4200, 1.2), 0.5]), 0.5 + 0.1 * i, d] as const),
+    [struck(0.2, [[412, 0.9, 38], [1480, 0.8, 60], [2790, 0.5, 90]]), 1, 0.3], [filter(hiss(0.03, (t) => exp(-t * 160)), 'bp', 2400, 0.9), 0.7, 0.3], [struck(0.16, [[362, 0.8, 42], [1210, 0.6, 70]]), 0.8, 0.37]), 0.7),
+  // a hinge that somebody ought to see to
+  latch: () => level(mix(
+    [struck(0.2, [[290, 1, 32], [870, 0.7, 52], [1930, 0.4, 90]]), 1], [filter(hiss(0.05, (t) => exp(-t * 90)), 'bp', 1700, 0.8), 0.7],
+    [filter(sawn(0.55, (t) => 210 + 170 * t + 14 * sin(TAU * 9 * t), (t) => pow(sin(Math.PI * min(1, t / 0.55)), 1.5)), 'bp', 1150, 3.5), 0.4, 0.05]), 0.7),
+  flick: () => level(mix([struck(0.05, [[2350, 1, 130], [3820, 0.6, 180], [5300, 0.3, 240]]), 0.7], [struck(0.09, [[236, 1, 70], [610, 0.6, 95]]), 0.8, 0.004], [struck(0.04, [[2810, 1, 170], [4300, 0.5, 220]]), 0.4, 0.034]), 0.75),
+  // one syllable, and every vowel there is
+  mew: () => {
+    const n = 0.46;
+    const open = (t: number) => sin(Math.PI * min(1, t / n));
+    const raw = sawn(n, (t) => 600 + 250 * sin(Math.PI * pow(t / n, 0.8)) - 90 * (t / n), (t) => pow(open(t), 0.8));
+    return level(mix([filter(raw, 'bp', (t) => 620 + 620 * open(t), 3.2), 1], [filter(raw, 'bp', (t) => 1500 + 1100 * open(t), 5), 0.6], [filter(raw, 'lp', 700), 0.3]), 0.6, 0.06);
+  },
+  // in, and out
+  purr: () => {
+    const raw = make(1.9, (t) => noise() * exp(-((t * 25) % 1) * 6) * pow(abs(sin((Math.PI * t) / 0.95)), 0.6) * (t < 0.95 ? 1 : 0.75));
+    return level(mix([filter(raw, 'lp', 460), 1], [filter(raw, 'bp', 150, 1.4), 1.4]), 0.7, 0.1);
+  },
+  // a very small foot
+  pad: () => level(mix([sweep(0.13, (t) => 115 + 150 * exp(-t * 60), (t) => exp(-t * 32)), 1], [filter(hiss(0.05, (t) => exp(-t * 80)), 'lp', 1500), 0.5]), 0.6),
 };

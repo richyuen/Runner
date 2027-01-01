@@ -152,7 +152,11 @@ for p in pom.v:
     p *= 1 + rng.uniform(-.13, .16)
 B.merge(pom, Matrix.Translation((0, -.050, 1.760)), weights={'hat': 1})
 
-# -- scarf collar (the trailing tails are simulated in the game) ----------------------------
+# the collar of her jumper, which nobody gets to see before she is home
+B.tube([(math.sin(TAU * i / 18) * .056, .002 + math.cos(TAU * i / 18) * .054, 1.346 + .004 * math.cos(TAU * i / 18)) for i in range(18)], .0125, 8, 'bluedark', weights={'neck': .4, 'chest': .6}, closed=True)
+
+# -- scarf collar (the trailing tails are simulated in the game): another thing she can take off ----------------------------
+skin_and_cloth, B = B, MB()
 for wide, high, thick, tilt, turn in ((.094, 1.314, .032, .010, 0), (.077, 1.342, .027, -.012, 1.9)):
     rings = []
     for i in range(20):
@@ -167,8 +171,10 @@ for wide, high, thick, tilt, turn in ((.094, 1.314, .032, .010, 0), (.077, 1.342
         v = .3 + i * 2.1 + min(turn, .8)
         B.paint(rings, [(.84, v), (1.0, v + .5), (1.22, v + 1.1)], .005, 'knit', {'neck': .5, 'chest': .5})
 B.rbox((0, -.088, 1.326), (.062, .046, .064), 'orange', .014, weights={'chest': 1})
+wrap, B = B.obj('RunnerScarf', smooth=48), skin_and_cloth
 
-# -- backpack ------------------------------------------------------------------------------
+# -- backpack: a thing of its own, so that she can put it down ---------------------------------
+skin_and_cloth, B = B, MB()
 pw = {'pack': 1}
 PACK = [oval((0, y, z), rx, ry, 24, 3.4) for z, rx, ry, y in [
     (.905, .098, .056, -.205), (.925, .132, .078, -.208), (1.02, .144, .088, -.212), (1.14, .142, .086, -.210), (1.24, .130, .076, -.203), (1.292, .102, .056, -.195), (1.306, .066, .034, -.190)]]
@@ -199,6 +205,7 @@ for sx in (1, -1):
 B.cyl((.108, -.300, 1.02), (.112, -.312, .965), .004, .004, 5, 'pale', weights=pw)
 B.ellipsoid((.113, -.316, .950), .016, 'cream', 8, 6, weights=pw)
 
+bag, B = B.obj('RunnerBag', smooth=48), skin_and_cloth
 body = B.obj('RunnerMesh', smooth=48)
 print('RUNNER tris', B.tris, 'verts', len(B.v))
 
@@ -219,9 +226,10 @@ bpy.ops.object.mode_set(mode='POSE')
 for pb in rig.pose.bones:
     pb.rotation_mode = 'QUATERNION'
 bpy.ops.object.mode_set(mode='OBJECT')
-body.parent = rig
-mod = body.modifiers.new('Armature', 'ARMATURE')
-mod.object = rig
+for ob in (body, bag, wrap):
+    ob.parent = rig
+    mod = ob.modifiers.new('Armature', 'ARMATURE')
+    mod.object = rig
 REST = {b.name: b.matrix_local.to_3x3() for b in arm.bones}
 
 # ---------------------------------------------------------------------------
@@ -594,8 +602,138 @@ def sampled(name, seconds, fn):
 
 sampled('bike', 0.6, bike_pose)
 
+# ---------------------------------------------------------------------------
+# After work. Here the feet are told where to be, and the legs find a way
+# ---------------------------------------------------------------------------
+R3 = lambda x=0, y=0, z=0: (Euler((math.radians(x), 0, 0)).to_matrix() @ Euler((0, math.radians(y), 0)).to_matrix() @ Euler((0, 0, math.radians(z))).to_matrix())
+
+
+def step_to(pose, loc, s, ankle, tip, lean, out=0):
+    """One leg: hip to ankle by way of the knee. tip: how far the heel is off the ground, in degrees; lean: the pitch of the hips."""
+    sx = 1 if s == 'R' else -1
+    H = Matrix.Translation(loc) @ Matrix.Translation(V(0, 0, .86)) @ pose['hips'].to_4x4() @ Matrix.Translation(V(0, 0, -.86))
+    hip = H @ V(.085 * sx, 0, .84)
+    d = V(0, ankle.y - hip.y, ankle.z - hip.z)
+    D = min(d.length, (L1 + L2) * .9995)
+    k = math.acos(max(-1, min(1, (L1 * L1 + D * D - L2 * L2) / (2 * L1 * D))))
+    bend = math.pi - math.acos(max(-1, min(1, (L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2))))
+    th = math.atan2(d.y, -d.z) + k
+    pose['thigh_' + s] = R3(math.degrees(th) - lean, -out * sx)
+    pose['shin_' + s] = R3(-math.degrees(bend))
+    pose['foot_' + s] = R3(-math.degrees(th - bend) - tip, 0, -4 * sx)
+    pose['toe_' + s] = R3(max(0, tip) * .7)
+
+
+def tread(u, front, back, stance, high, roll):
+    """Where an ankle is, u of the way through its step: down and carried back, then up and through. -> y, z, heel"""
+    u %= 1
+    if u < stance:
+        k = u / stance
+        tip = roll * smoothstep(.55, 1, k) - 10 * smoothstep(.10, 0, k)
+        return front + (back - front) * k, .095 + .125 * math.sin(math.radians(max(tip, 0))), tip
+    k = (u - stance) / (1 - stance)
+    e = k * k * (3 - 2 * k)
+    tip = roll * (1 - smoothstep(0, .55, k)) - 10 * smoothstep(.7, 1, k)
+    return back + (front - back) * e, .095 + .125 * math.sin(math.radians(roll)) * (1 - e) + high * math.sin(math.pi * k), tip
+
+
+# -- push: uphill, and it is heavier than she is. Her own ground is the slope, so all of this leans with it: .58 m/s -----
+def push_pose(t):
+    a = TAU * t
+    heave = math.cos(2 * a + .9)
+    lean = -57 - 2.5 * heave
+    pose = {'hips': R3(lean, 3 * math.sin(a), 5 * math.sin(a)), 'spine': R3(-9 - 2 * heave, 0, -3 * math.sin(a)), 'chest': R3(-7 + 2 * heave, 0, -3 * math.sin(a))}
+    pose['neck'] = R3(13)
+    pose['head'] = R3(21 - 4 * heave, 0, 5)
+    loc = V(.012 * math.sin(a), .030 * heave, -.165 + .012 * heave)
+    for s, sx, ph in (('R', 1, 0), ('L', -1, .5)):
+        y, z, tip = tread(t + ph, .20, -.40, .62, .075, 38)
+        step_to(pose, loc, s, V(.09 * sx, y, z), tip, lean, 3)
+        pose['uparm_' + s] = R3(147 - 3 * heave, -7 * sx)
+        pose['loarm_' + s] = R3(9 + 3 * heave)
+        pose['hand_' + s] = R3(60)
+        pose['hair_' + s] = R3(0, -(8 + 4 * heave) * sx)
+    pose['hair_B'] = R3(34)
+    pose['hat'] = R3(-10 + 5 * heave)
+    pose['pack'] = R3(-10 + 3 * heave, 2 * math.sin(a))
+    return pose, loc
+
+
+sampled('push', 1.6667, push_pose)
+
+
+# -- trudge: home. .80 m a second, and every one of them counted ------------------------------------------------------------------
+def trudge_pose(t):
+    a = TAU * t
+    sink = math.cos(2 * a - .5)
+    lean = -5
+    pose = {'hips': R3(lean, 2.5 * math.sin(a), 6 * math.cos(a)), 'spine': R3(-10 - 1.5 * sink, 0, -5 * math.cos(a)), 'chest': R3(-9, 0, -5 * math.cos(a))}
+    pose['neck'] = R3(-11)
+    pose['head'] = R3(-10 - 3 * sink, 1.5 * math.sin(a), 2 * math.cos(a))
+    loc = V(.014 * math.sin(a), 0, -.040 - .014 * sink)
+    for s, sx, ph in (('R', 1, 0), ('L', -1, .5)):
+        y, z, tip = tread(t + ph, .28, -.32, .60, .045, 30)
+        step_to(pose, loc, s, V(.088 * sx, y, z), tip, lean, 1)
+        swing = -math.cos(a + (0 if s == 'R' else math.pi))
+        pose['uparm_' + s] = R3(9 + 11 * swing, -4 * sx)
+        pose['loarm_' + s] = R3(13 + 5 * swing)
+        pose['hand_' + s] = R3(6)
+        pose['hair_' + s] = R3(0, (5 + 4 * sink) * sx * .5)
+    pose['hair_B'] = R3(10 + 5 * sink)
+    pose['hat'] = R3(-4 * sink)
+    pose['pack'] = R3(5 + 3 * sink, 2 * math.sin(a), 3 * math.sin(a))
+    return pose, loc
+
+
+sampled('trudge', 1.25, trudge_pose)
+
+# -- weary: on her feet, and that is all that can be said for it ---------------------------------------------------------------------
+weary = {
+    'hips': {'x': br(.012, .004), 'ry': br(-2, .3), 'rx': br(-2, 0)}, 'spine': {'rx': br(-6, 1.2), 'ry': br(2, 0)}, 'chest': {'rx': br(-6, 1.6)},
+    'neck': {'rx': br(-4, -1)}, 'head': {'rx': br(3, -2), 'rz': br(-2, 1)},
+    'thigh_R': {'rx': br(3, 0), 'ry': br(-3, 0)}, 'shin_R': {'rx': br(-4, 0)}, 'foot_R': {'rx': br(3, 0)}, 'thigh_L': {'rx': br(9, 0), 'ry': br(5, 0)}, 'shin_L': {'rx': br(-15, 0)}, 'foot_L': {'rx': br(8, 0), 'rz': br(8, 0)},
+    'uparm_R': {'rx': br(4, 1), 'ry': br(-5, 0)}, 'loarm_R': {'rx': br(12, 1)}, 'hand_R': {'rx': br(8, 0)}, 'uparm_L': {'rx': br(6, 1), 'ry': br(5, 0)}, 'loarm_L': {'rx': br(14, 1)}, 'hand_L': {'rx': br(8, 0)},
+    'hat': {'rx': br(-2, 2)}, 'hair_R': {'ry': br(3, -2)}, 'hair_L': {'ry': br(-3, 2)}, 'hair_B': {'rx': br(12, 3)}, 'pack': {'rx': br(4, 1)},
+}
+clip('weary', 3.3333, weary, loop=True)
+
+
+# -- type: hands that would know the way without her -------------------------------------------------------------------------------------
+def type_pose(t):
+    a = TAU * t
+    tap = lambda ph: max(0, math.sin(a * 8 + ph)) ** 2
+    pose = {'hips': R3(-3), 'spine': R3(-9 - math.sin(a)), 'chest': R3(-10 - math.sin(a)), 'neck': R3(6), 'head': R3(7 + 1.5 * math.sin(a * 2), 0, 2 * math.sin(a))}
+    for s, sx, ph in (('R', 1, 0), ('L', -1, 2.2)):
+        pose['thigh_' + s] = R3(88, -4 * sx)
+        pose['shin_' + s] = R3(-92)
+        pose['foot_' + s] = R3(6)
+        pose['uparm_' + s] = R3(40 - 2 * tap(ph), -3 * sx, 8 * sx)
+        pose['loarm_' + s] = R3(68 + 5 * tap(ph), 0, 20 * sx)
+        pose['hand_' + s] = R3(-8 + 16 * tap(ph + .6))
+    pose['hat'] = R3(2 * math.sin(a * 8))
+    pose['hair_B'] = R3(6)
+    return pose, V(0, 0, -.38)
+
+
+sampled('type', 1.6667, type_pose)
+
+# -- topple: sitting on the edge of the bed, and then not. Over to her left, with the seat .47 m off the floor ------------------------------
+topple = {
+    'hips': {'ry': K((0, 2), (.24, 3), (.40, -12), (.56, -48), (.68, -90), (.76, -96), (.86, -88), (1, -90)), 'rx': K((0, -6), (.30, -8), (.60, -2), (1, 0)), 'rz': K((0, 0), (.60, -4), (1, 3)),
+             'x': K((0, 0), (.40, 0), (.68, -.030), (1, -.030)), 'y': K((0, 0), (.4, 0), (.70, -.16), (1, -.18)), 'z': K((0, -.285), (.40, -.285), (.60, -.270), (.68, -.285), (.78, -.245), (.88, -.262), (1, -.258))},
+    'spine': {'rx': K((0, -16), (.30, -20), (.60, -12), (1, -12)), 'ry': K((0, 0), (.40, -5), (.60, -6), (.72, 8), (1, 2))}, 'chest': {'rx': K((0, -14), (.30, -18), (.60, -10), (1, -10)), 'ry': K((0, 0), (.40, -4), (.60, -4), (.72, 8), (1, 2))},
+    'neck': {'rx': K((0, -12), (.30, -18), (.60, -6), (1, -6)), 'ry': K((0, 0), (.56, 14), (.70, -6), (.80, 7), (1, 3))}, 'head': {'rx': K((0, -16), (.30, -24), (.60, -4), (1, -2)), 'ry': K((0, 0), (.56, 16), (.70, -4), (.80, 8), (1, 4)), 'rz': K((0, 0), (1, 0))},
+    'thigh_R': {'rx': K((0, 84), (.40, 84), (.64, 62), (.80, 50), (1, 55)), 'ry': K((0, -5), (.5, -10), (.74, -2), (1, 4))}, 'shin_R': {'rx': K((0, -88), (.40, -86), (.64, -60), (.80, -92), (1, -84))}, 'foot_R': {'rx': K((0, -6), (.6, -20), (1, -22))},
+    'thigh_L': {'rx': K((0, 86), (.40, 86), (.64, 70), (.80, 34), (1, 38)), 'ry': K((0, 5), (.6, 4), (1, -2))}, 'shin_L': {'rx': K((0, -90), (.40, -90), (.64, -72), (.80, -66), (1, -60))}, 'foot_L': {'rx': K((0, -6), (.6, -18), (1, -24))},
+    'uparm_R': {'rx': K((0, 16), (.40, 14), (.58, 20), (.74, 62), (1, 58)), 'ry': K((0, -6), (.40, -10), (.58, -46), (.72, -12), (1, 14))}, 'loarm_R': {'rx': K((0, 34), (.58, 20), (.74, 52), (1, 62)), 'rz': K((0, 16), (1, 10))}, 'hand_R': {'rx': K((0, 6), (1, 8))},
+    'uparm_L': {'rx': K((0, 16), (.40, 20), (.60, 74), (1, 88)), 'ry': K((0, 6), (.40, 12), (.60, 4), (1, -4))}, 'loarm_L': {'rx': K((0, 34), (.60, 46), (1, 66)), 'rz': K((0, -16), (1, 0))}, 'hand_L': {'rx': K((0, 6), (1, 10))},
+    'hat': {'rx': K((0, 0), (1, 0)), 'ry': K((0, 0), (.50, 24), (.70, -30), (.82, 12), (1, 0))}, 'pack': {'rx': K((0, 0), (1, 0))},
+    'hair_R': {'ry': K((0, 2), (.56, -34), (.72, 40), (1, 24))}, 'hair_L': {'ry': K((0, -2), (.56, -20), (.72, 10), (1, 4))}, 'hair_B': {'rx': K((0, 12), (.6, -10), (1, -6))},
+}
+clip('topple', 1.25, topple)
+
 if not arg('noexport'):
-    export('runner.glb', [rig, body], animations=True)
+    export('runner.glb', [rig, body, bag, wrap], animations=True)
 
 # ---------------------------------------------------------------------------
 # Contact sheets
@@ -636,7 +774,7 @@ if out:
     made = []
     for r, (name, act, frames, sec) in enumerate(rows):
         for k in range(8):
-            f = frames * k / (8 if name in ('run', 'slide', 'idle', 'bike') else 7)
+            f = frames * k / (8 if name in ('run', 'slide', 'idle', 'bike', 'push', 'trudge', 'weary', 'type') else 7)
             made.append(snap(act, f, (0, k * 1.15, -r * 2.0)))
     if rows:
         h = len(rows) * 2.0

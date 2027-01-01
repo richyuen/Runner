@@ -10,6 +10,9 @@ import { Hud } from './ui/Hud';
 /** Changes whenever a model does; see vite.config.ts. */
 declare const __MODELS__: string;
 
+/** What she does not need until after work. It can come while she is on her way there. */
+const LATER = ['evening', 'staff', 'home'];
+
 const wait = document.getElementById('wait')!;
 
 async function start() {
@@ -44,6 +47,12 @@ async function start() {
   game.toTitle();
 
   const q = new URLSearchParams(location.search);
+  const rest = Promise.all(LATER.map((k) => assets.kit(at(k)))).then(() => {
+    for (const n of ['press', 'smile', 'sleep'] as const) game.hero.learn(n, assets.get(`face_${n}`));
+  });
+  // without it there are no evenings, and the game goes straight on to the next day
+  rest.catch((e: unknown) => console.warn(e));
+  if (q.has('evening')) await rest;
   if (import.meta.env.DEV || q.has('dev')) hooks(game, q);
   if (!q.has('manual')) {
     const governor = new Governor(pipe, fit);
@@ -71,6 +80,8 @@ function hooks(game: Game, q: URLSearchParams) {
   if (q.has('slip')) game.bot.slip = +q.get('slip')!;
   if (q.has('think')) game.bot.think = +q.get('think')!;
   if (q.has('zone')) game.warp(q.get('zone') as ZoneId, +(q.get('day') ?? 1));
+  const which = q.get('evening');
+  if (which !== null) game.night(Number.isNaN(+which) ? which : +which);
   if (q.has('go')) game.begin();
   if (q.has('left')) game.left = +q.get('left')!;
 }

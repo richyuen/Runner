@@ -199,6 +199,39 @@ for i, (nm, sp) in enumerate([('walk1', dict(coat='long', c='coat1', hair='short
             dv = 'R'
         add(nm + tag, sp, pose, dev=dv, scale=1.02 if i == 0 else .98)
 
+# the one at the top. He has all the time in the world, and something to look at you with
+GLASS = {'thigh_R': (2, -4, 0), 'shin_R': (-2, 0, 0), 'thigh_L': (-2, 5, 0), 'shin_L': (-1, 0, 0), 'hips': (-4, 0, 0), 'spine': (-9, 0, 0), 'chest': (-9, 0, 4), 'neck': (-10, 0, 0), 'head': (-16, 0, 0),
+         'uparm_R': (62, -4, 10), 'loarm_R': (26, 0, 6), 'hand_R': (6, 0, 0), 'uparm_L': (-26, 4, 20), 'loarm_L': (52, 0, -46)}
+
+
+def magnifier(B):
+    M = fk({b: rotm(*r) for b, r in GLASS.items()}, V(0, 0, 0))
+    p = M['hand_R'] @ V(.226, .012, .715)
+    up = V(0, .42, .91).normalized()
+    B.tube([p - up * .07, p + up * .09], .013, 7, 'ink')
+    c = p + up * .215
+    n = V(0, .91, -.42)
+    u = V(1, 0, 0)
+    B.tube([c + (u * math.cos(TAU * i / 22) + up * math.sin(TAU * i / 22)) * .125 for i in range(22)], .014, 7, 'ink', closed=True)
+    B.tube([c + (u * math.cos(a) + up * math.sin(a)) * .122 - n * .002 for a in [TAU * i / 22 for i in range(22)]], .008, 5, 'pale', closed=True)
+    # shirt and tie
+    T = fk({b: rotm(*r) for b, r in GLASS.items()}, V(0, 0, 0))['chest']
+    B.add([T @ V(x, y, z) for x, y, z in ((-.045, .104, 1.30), (.045, .104, 1.30), (.0, .146, 1.10))], [(0, 2, 1)], 'paper')
+    B.add([T @ V(x, y, z) for x, y, z in ((-.013, .112, 1.29), (.013, .112, 1.29), (.016, .146, 1.13), (0, .150, 1.10), (-.016, .146, 1.13))], [(0, 4, 3, 2, 1)], 'char')
+
+
+add('boss', dict(coat='jacket', c='black', c2='paper', pants='black', hair='short', build=1.06, seed=30), GLASS, scale=1.12, extra=magnifier)
+# and everybody else who has something to push
+SHOVE = {'hips': (-34, 0, 0), 'spine': (-10, 0, 0), 'chest': (-4, 0, 0), 'neck': (-4, 0, 0), 'head': (-14, 0, 0), 'thigh_R': (70, -2, 0), 'shin_R': (-58, 0, 0), 'foot_R': (18, 0, 0), 'thigh_L': (2, 3, 0), 'shin_L': (-16, 0, 0), 'foot_L': (-26, 0, 0),
+         'uparm_R': (118, -4, 0), 'loarm_R': (14, 0, 0), 'hand_R': (58, 0, 0), 'uparm_L': (128, 4, 0), 'loarm_L': (8, 0, 0), 'hand_L': (52, 0, 0)}
+add('push1', dict(coat='jacket', c='coat4', pants='char', hair='short', seed=31), SHOVE)
+add('push2', dict(coat='puffer', c='coat3', pants='ink', hair='bob', seed=32, build=.94), mirrored(SHOVE))
+
+# the others at the long desk: one of them would do, if nobody looked twice
+TYPE = {**SIT, 'spine': (-10, 0, 0), 'chest': (-10, 0, 0), 'neck': (-6, 0, 0), 'head': (-8, 0, 0), 'uparm_R': (40, -3, 8), 'loarm_R': (66, 0, 20), 'uparm_L': (38, 3, -8), 'loarm_L': (70, 0, -20)}
+add('desk1', dict(coat='jacket', c='coat4', c2='pale', pants='char', hair='short', seed=33), TYPE, (0, 0, -.38))
+add('desk2', dict(coat='jacket', c='slate', c2='pale', pants='ink', hair='bob', seed=34, build=.94), TYPE, (0, 0, -.38))
+
 # courier on a scooter, leaning into it
 RIDE = {'hips': (-10, 0, 0), 'spine': (-12, 0, 0), 'chest': (-8, 0, 0), 'neck': (8, 0, 0), 'head': (18, 0, 0), 'thigh_R': (92, -10, 0), 'shin_R': (-78, 0, 0), 'thigh_L': (92, 10, 0), 'shin_L': (-78, 0, 0),
         'uparm_R': (66, -10, 0), 'loarm_R': (30, 0, 0), 'uparm_L': (66, 10, 0), 'loarm_L': (30, 0, 0)}
@@ -212,7 +245,11 @@ KIT.append((R_.obj('rider', 42), R_.tris))
 
 for o, t in KIT:
     print('%-8s %5d tris' % (o.name, t))
-export('people.glb', [o for o, _ in KIT + lod(KIT, {o.name: .24 for o, _ in KIT})])
+# who she only meets after work can come later, and never from far enough away to be made any simpler
+LATE = ('boss', 'push1', 'push2', 'desk1', 'desk2')
+DAY = [k for k in KIT if k[0].name not in LATE]
+export('people.glb', [o for o, _ in DAY + lod(DAY, {o.name: .24 for o, _ in DAY})])
+export('staff.glb', [o for o, _ in KIT if o.name in LATE])
 
 out = arg('preview')
 if out:

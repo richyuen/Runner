@@ -1,11 +1,12 @@
 import { SR, type Wave } from './dsp';
-import { hitsAt, SIXTEENTH, SONGS } from './score';
+import { grid, hitsAt, SONGS } from './score';
 import type { Section, Sfx, Sound } from './Sound';
 
 /** Loudness of each effect in the mix. */
 const VOLUME: Record<Sfx, number> = {
   step: 0.2, jump: 0.42, land: 0.5, slide: 0.42, lane: 0.34, tick: 0.34, coffee: 0.8, close: 0.55, trip: 0.85, crash: 1, bump: 0.75, bowl: 0.85, bell: 0.42, slam: 0.95, door: 0.95, horn: 0.5, train: 0.8,
   beep: 0.5, stamp: 1, cut: 0.6, whoosh: 0.6, gate: 0.4, splash: 0.5, crank: 0.5, clock: 0.4, late: 1, pulse: 0.8, go: 0.7, brush: 0.5, fall: 0.8, thump: 1,
+  type: 0.34, roll: 0.8, paper: 0.6, key: 0.5, latch: 0.5, flick: 0.5, mew: 0.34, purr: 0.5, pad: 0.6,
 };
 /** Effects heavy enough for the band to get out of their way. */
 const HEAVY = new Set<Sfx>(['crash', 'trip', 'slam', 'stamp', 'late', 'door']);
@@ -183,9 +184,10 @@ export class Engine implements Sound {
     const now = c.currentTime;
     if (on) {
       // step back over what was queued but never heard
-      const queued = Math.max(0, Math.floor((this.next - now) / SIXTEENTH));
+      const sixteenth = grid(this.song);
+      const queued = Math.max(0, Math.floor((this.next - now) / sixteenth));
       this.step -= queued;
-      this.next -= queued * SIXTEENTH + now;
+      this.next -= queued * sixteenth + now;
       this.drop(now);
     } else {
       this.next += now;
@@ -213,10 +215,11 @@ export class Engine implements Sound {
     const c = this.ctx;
     if (!c || !this.bus || this.song === 'none') return;
     const now = c.currentTime;
+    const sixteenth = grid(this.song);
     // the tab was asleep: pick up where we would have been
     while (this.next < now - 0.03) {
       this.step++;
-      this.next += SIXTEENTH;
+      this.next += sixteenth;
     }
     while (this.next < now + ahead) {
       const hits = hitsAt(this.song, this.step, this.urgency, this.lift);
@@ -226,7 +229,7 @@ export class Engine implements Sound {
         this.low!.gain.setTargetAtTime(1, this.next + 0.06, 0.03);
       }
       this.step++;
-      this.next += SIXTEENTH;
+      this.next += sixteenth;
     }
   }
 

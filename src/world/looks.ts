@@ -1,3 +1,4 @@
+import { Color } from 'three';
 import { FX } from '../render/Pipeline';
 import { hex, OUTSIDE, U } from '../render/uniforms';
 
@@ -32,6 +33,13 @@ const street: Look = {
   sun: [0.3, 0.66, 0.4], lit: [1.24, 1.17, 1.0], shade: [0.6, 0.68, 0.73], bounce: [0.06, 0.06, 0.055],
   horizon: '#d5d6c6', zenith: '#7d959c', glow: '#fdf2d2', fog: [0.0088, 1.55, 0.97, 0.012],
   line: [1, 0.95, 1.5, 0.3], grade: [0.66, 1.12, 0.03, 0.42], shadowTint: '#20303a', lightTint: '#f8eed4', hatch: 1, cloud: 0.7, lamps: 0, shadow: 0.96,
+};
+
+/** After hours there is one light at a time. What it does not reach is not black, but the blue that is left when everybody has gone. */
+const night: Look = {
+  sun: [0.1, 0.8, 0.5], lit: [1.22, 1.03, 0.7], shade: [0.46, 0.58, 0.69], bounce: [0.006, 0.01, 0.014],
+  horizon: '#1a3141', zenith: '#122430', glow: '#1a3141', fog: [0.006, 1.4, 0.9, 0.0],
+  line: [1.15, 1, 1.8, 0.25], grade: [0.8, 1.06, 0.03, 0.5], shadowTint: '#10202a', lightTint: '#fbeccb', hatch: 0.9, cloud: 0, lamps: 0.8, shadow: 1,
 };
 
 /** From the side the sun is behind the camera and a little behind her, so that what she runs past is lit and she is as well. Haze starts at her line. */
@@ -102,6 +110,51 @@ export const LOOKS = {
     horizon: '#f5eedb', zenith: '#f5eedb', glow: '#f5eedb', fog: [0.11, 2.4, 1.0, 0.0],
     line: [1.3, 1, 1.6, 0], grade: [0.9, 1.3, 0.05, 0.1], shadowTint: '#121b21', lightTint: '#fbf5e4', hatch: 0.3, cloud: 0, lamps: 1, shadow: 1,
   },
+  // lit by nothing but her screen
+  desk: {
+    ...night, sun: [0.1, 0.16, 1], lit: [0.98, 1.1, 1.12], shade: [0.56, 0.7, 0.78], horizon: '#34505c', zenith: '#26404b', glow: '#34505c', fog: [0.08, 1.3, 0.9, 0.0],
+    lightTint: '#e2f0ee',
+  },
+  // that screen, from close by
+  screen: {
+    sun: [-0.5, 0.74, 0.46], lit: [1.1, 1.06, 0.98], shade: [0.42, 0.52, 0.6], bounce: [0.02, 0.028, 0.034],
+    horizon: '#66909e', zenith: '#66909e', glow: '#66909e', fog: [0.0005, 1.4, 0.3, 0.0],
+    line: [1.1, 1, 1.8, 0.3], grade: [0.86, 1.1, 0.0, 0.25], shadowTint: '#16262f', lightTint: '#f8eed4', hatch: 1.0, cloud: 0, lamps: 0, shadow: 1,
+  },
+  // and it turns out to have been the sky
+  hill: {
+    sun: [-0.5, 0.74, 0.46], lit: [1.16, 1.1, 0.96], shade: [0.42, 0.52, 0.6], bounce: [0.02, 0.028, 0.034],
+    horizon: '#6f95a2', zenith: '#3c5d6f', glow: '#6f95a2', fog: [0.0005, 1.4, 0.3, 0.0],
+    line: [1.1, 1, 1.8, 0.3], grade: [0.8, 1.12, 0.0, 0.4], shadowTint: '#16262f', lightTint: '#f8eed4', hatch: 1.0, cloud: 0.35, lamps: 0, shadow: 1,
+  },
+  // all of them, as far as the eye can see
+  range: {
+    sun: [-0.5, 0.6, 0.5], lit: [1.2, 1.13, 0.98], shade: [0.5, 0.62, 0.7], bounce: [0.02, 0.028, 0.034],
+    horizon: '#9db3bb', zenith: '#4a6a7b', glow: '#a9bcc1', fog: [0.0046, 1.6, 0.95, 0.055],
+    line: [1.05, 1, 1.6, 0.25], grade: [0.8, 1.12, 0.0, 0.4], shadowTint: '#16262f', lightTint: '#f8eed4', hatch: 1.0, cloud: 0.5, lamps: 0, shadow: 1,
+  },
+  clockout: { ...night, sun: [0.02, 0.1, 1], lit: [1.2, 1.02, 0.7], shade: [0.34, 0.43, 0.51] },
+  nighttrain: {
+    ...night, sun: [-0.28, 0.9, -0.1], lit: [1.0, 0.98, 0.9], shade: [0.64, 0.63, 0.6], horizon: '#1a2c36', zenith: '#13222b', glow: '#1a2c36', lightTint: '#f6ead0',
+  },
+  night: { ...night, lit: [2.1, 1.75, 1.15] },
+  // somebody has left the light on in the corridor. (In the shade a floor is just as dark as where there is none)
+  doorlight: {
+    ...night, sun: [0.05, 0.5, -1], lit: [1.24, 1.07, 0.8], shade: [0.053, 0.171, 0.252], horizon: '#0b222c', zenith: '#0b222c', glow: '#0b222c', lightTint: '#f6dfae', hatch: 0.6, line: [1.1, 0.9, 1.8, 0.2],
+  },
+  // a bed, and nothing else in the world
+  void: {
+    ...night, sun: [-0.45, 0.72, 0.55], lit: [0.68, 0.77, 0.81], shade: [0.36, 0.45, 0.51], horizon: '#0b222c', zenith: '#0b222c', glow: '#0b222c', fog: [0.004, 1.4, 0.4, 0.0], lightTint: '#e6ecdf', hatch: 0.8,
+  },
+  // until somebody comes to see who it is
+  home: {
+    ...night, sun: [-0.5, 0.42, 0.75], lit: [1.08, 0.94, 0.68], shade: [0.37, 0.39, 0.4], bounce: [0.02, 0.018, 0.012], horizon: '#25302f', zenith: '#1a2526', glow: '#25302f', fog: [0.004, 1.4, 0.4, 0.0],
+    grade: [0.86, 1.08, 0.02, 0.5], shadowTint: '#1f2221', lightTint: '#fde6b4', hatch: 0.85,
+  },
+  asleep: {
+    ...night, sun: [-0.42, 0.56, 0.7], lit: [0.4, 0.54, 0.67], shade: [0.26, 0.36, 0.46], horizon: '#14283a', zenith: '#0e1f2c', glow: '#14283a', fog: [0.004, 1.4, 0.4, 0.0],
+    shadowTint: '#0d1c28', lightTint: '#c4d9e8', lamps: 0,
+  },
   title: {
     sun: [-0.42, 0.2, 0.8], lit: [1.1, 0.98, 0.76], shade: [0.36, 0.43, 0.47], bounce: [0.03, 0.035, 0.035],
     horizon: '#b5c3c4', zenith: '#5f7b87', glow: '#c9d0c6', fog: [0.0023, 1.9, 0.95, 0.0],
@@ -114,6 +167,19 @@ export type LookName = keyof typeof LOOKS;
 export type Weather = 'clear' | 'smog' | 'rain' | 'snow' | 'sand';
 
 const mix3 = (a: readonly number[], k: readonly number[]) => a.map((v, i) => v * k[i]!) as [number, number, number];
+
+const A = new Color();
+const B = new Color();
+
+/** Some of the way from one look to another: a lamp coming on, or going out. */
+export function between(a: Look, b: Look, k: number): Look {
+  const mix = (x: unknown, y: unknown): unknown => {
+    if (typeof x === 'number') return x + ((y as number) - x) * k;
+    if (typeof x === 'string') return `#${A.set(x).lerp(B.set(y as string), k).getHexString()}`;
+    return Array.isArray(x) ? x.map((v, i) => mix(v, (y as unknown[])[i])) : x;
+  };
+  return Object.fromEntries(Object.entries(a).map(([n, v]) => [n, mix(v, b[n as keyof Look])])) as unknown as Look;
+}
 
 /** What the sky is doing today. Only touches places where you can see it. */
 export function weathered(l: Look, w: Weather): Look {

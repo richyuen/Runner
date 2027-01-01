@@ -1,13 +1,14 @@
 // Plays with real key presses, swipes and buttons, in real time and without the autopilot, and checks each does its job.
-//   node tools/playtest/controls.mjs [baseUrl]
+//   node tools/playtest/controls.mjs [baseUrl] [which: keyboard, phone or after]
 import { launch, open } from './browser.mjs';
 
-const base = process.argv[2] ?? 'http://localhost:5180/';
+const [base = 'http://localhost:5180/', only = ''] = process.argv.slice(2);
 const results = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Set up a page with `check` and `until` helpers bound to it. */
 async function session(name, opts, play) {
+  if (!name.startsWith(only)) return;
   const { browser, page, errors } = await launch(opts);
   const check = (what, ok, detail = '') => results.push({ device: name, check: what, result: ok ? 'ok' : 'FAILED', detail: String(detail) });
   const get = (fn) => page.evaluate(`(() => { const g = window.__game; return ${fn}; })()`);
@@ -240,8 +241,87 @@ const phone = session('phone', { width: 402, height: 654, mobile: true }, async 
   await until('"Start over" starts a new run', `!g.paused && g.state === 'cut' && g.dist === 0`);
 });
 
-await Promise.all([keyboard, phone]);
+/** From the time clock to the next alarm. `hand` gives a way to skip, by key or by tap, and one to go on after a pause. */
+const after = (name, opts, hand) => session(name, opts, async (it) => {
+  const { page, check, get, until, seen } = it;
+  const [go, on_] = await hand(it);
+  await until('what the evening needs has arrived', `g.assets.has('bed') && g.assets.has('boss') && g.assets.has('face_smile')`, 15000);
+  // keep a list of the scenes as they come
+  await get(`(() => { const s = g.cuts.evening.scenes; window.__on = []; for (const [k, f] of Object.entries(s)) s[k] = () => (window.__on.push(k), f()); return true; })()`);
+  const on = () => get('window.__on.join(" ")');
+  await get(`(g.evenings = 0, localStorage.removeItem('runner.evenings'), g.warp('office', 1), true)`);
+  await until('in the office', `g.state === 'run'`);
+  await get(`(g.level.obstacles.length = g.level.pickups.length = g.level.path.length = 0, g.player.s = g.level.length - 3, true)`);
+  await until('she clocks in', `g.state === 'cut'`, 3000);
+  await until('and her first evening starts at her desk', `window.__on[0] === 'desk'`, 5000);
+  check('with the time of day, but not the seconds', (await seen('.face > :nth-child(4)')) && !(await seen('.face > :nth-child(7)')) && !(await seen('.points')));
+  await wait(700);
+  check('it says that it can be skipped', await seen('.pass'));
+  await go();
+  await until('once is on to the next picture', `window.__on.join(' ') === 'desk bar'`, 400);
+  await wait(1000);
+  await go();
+  await until('and once more the one after', `window.__on.join(' ') === 'desk bar summit'`, 400);
+  await wait(1000);
+  check('and no further', (await on()) === 'desk bar summit' && (await get('g.day')) === 1, await on());
+  await get('(g.setPaused(true), true)');
+  const time = () => get(`document.querySelector('.face').textContent`);
+  const held = [await on(), await time()].join();
+  check('no skipping while paused', !(await seen('.pass')));
+  await wait(1500);
+  check('pausing holds it', [await on(), await time()].join() === held, held);
+  await on_();
+  await until('going on', `!g.paused`, 400);
+  check('from where it was', (await on()) === 'desk bar summit', await on());
+  await until('by itself', `window.__on.length > 3`, 4000);
+  await go();
+  await wait(200);
+  await go();
+  await until('twice is the next morning', `g.day === 2 && g.state === 'cut' && !document.querySelector('#ui').classList.contains('evening')`, 600);
+  check('with nothing left of the evening', !(await seen('.pass')) && (await seen('.points')) && (await seen('.face > :nth-child(7)')));
+  check('and a fair amount of time', (await get('g.left')) >= 28.5, await get('g.left'));
+  check('the first evening is remembered', await get(`localStorage.getItem('runner.evenings') === '{"seen":1}'`), await get(`localStorage.getItem('runner.evenings')`));
+
+  await get(`(window.__on.length = 0, g.night(0), true)`);
+  await until('an evening', `window.__on.length === 1`, 1000);
+  await get(`(g.act('pause'), true)`);
+  await until('can be paused', `g.paused`);
+  await get(`(g.act('restart'), true)`);
+  await until('and given up for a new run', `!g.paused && g.day === 1 && g.state === 'cut' && g.dist === 0`);
+  for (let i = 0; i < 12 && (await get('g.state')) === 'cut'; i++) { await go(); await wait(120); }
+  await until('that gets as far as the street', `g.state === 'run'`, 3000);
+  check('in her hat and scarf, and with a straight face', await get(`g.hero.loop.visible && g.hero.scarf.mesh.visible && g.hero.pack.visible && g.hero.cap.scale.x > 0.5 && g.hero.faces.plain.visible && g.hero.root.scale.x === 1`));
+  check('and with the usual clock', !(await seen('.pass')) && (await seen('.points')) && (await seen('.face > :nth-child(7)')));
+
+  // one after another, every evening there is
+  for (let n = 1; n <= 6; n++) {
+    await get(`(window.__on.length = 0, g.evenings = ${n}, g.night(${n}), true)`);
+    for (let i = 0; i < 9 && (await get('g.day')) !== 2; i++) { await wait(60); await get('(g.skip = true, g.cuts.evening.tapped = -9, g.day)'); }
+    const seen = await on();
+    check(`evening ${n + 1} is short, and ends with the light going out`, seen.split(' ').length <= 5 && seen.endsWith('sleep'), seen);
+    await get('(g.day = 0, true)');
+  }
+  // on a slow line none of it may be there yet
+  await get(`(window.__on.length = 0, g.day = 1, g.evenings = 0, g.assets.has = () => false, g.script = (function* () { yield* g.evening(); yield* g.commute(0, 2); })(), true)`);
+  await until('without the models it is simply the next day', `g.day === 2 && !window.__on.length && g.state === 'cut'`, 500);
+  check('and the first evening is still to come', (await get('g.evenings')) === 0, await get('g.evenings'));
+  await get('(delete g.assets.has, 1)');
+});
+const evening = after('after work', { width: 1280, height: 720 }, ({ page }) => {
+  const space = () => page.keyboard.press('Space');
+  return [space, space];
+});
+const evenings = after('after work, phone', { width: 402, height: 654, mobile: true }, async ({ page, get }) => {
+  const cdp = await page.createCDPSession();
+  const tap = async (x, y) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  return [() => tap(195, 400), async () => tap(...(await get(`(() => { const r = document.querySelector('.pause [data-act=pause]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`)))];
+});
+
+await Promise.all([keyboard, phone, evening, evenings]);
 const bad = results.filter((r) => r.result !== 'ok');
 if (bad.length) console.table(bad);
-console.log(`${results.length - bad.length} of ${results.length} checks passed (${results.filter((r) => r.device === 'keyboard').length} keyboard and gamepad, ${results.filter((r) => r.device === 'phone').length} touch)`);
+console.log(`${results.length - bad.length} of ${results.length} checks passed (${results.filter((r) => r.device === 'keyboard').length} keyboard and gamepad, ${results.filter((r) => r.device === 'phone').length} touch, ${results.filter((r) => r.device.startsWith('after')).length} after work)`);
 process.exitCode = bad.length ? 1 : 0;

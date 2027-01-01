@@ -310,11 +310,11 @@ void main() {
     hers = true;
   #endif
   if (hers) {
-    base = vCol.rgb * mix(1.0, 0.82 + 0.36 * wash.r, 0.35);
+    base = vCol.rgb * mix(1.0, 0.82 + 0.36 * wash.r, 0.35) * (1.0 - vInst.z);
     lit = smoothstep(-0.40, 0.62, ndl + (fine - 0.5) * 0.10) * (0.62 + 0.38 * sun);
   }
   #ifdef FACE
-    if (flesh) base = mix(base, uBlush.rgb, vWash.x);
+    if (flesh) base = mix(base, uBlush.rgb * (1.0 - vInst.z), vWash.x);
     lit *= 1.0 - 0.8 * vWash.y;
   #endif
   vec3 V = normalize(vWPos - cameraPosition);

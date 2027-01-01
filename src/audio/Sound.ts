@@ -1,7 +1,8 @@
-export type Section = 'title' | 'wake' | 'rush' | 'street' | 'bike' | 'bus' | 'station' | 'train' | 'office' | 'late' | 'none';
+export type Section = 'title' | 'wake' | 'rush' | 'street' | 'bike' | 'bus' | 'station' | 'train' | 'office' | 'late' | 'grind' | 'night' | 'home' | 'none';
 export type Sfx =
   | 'step' | 'jump' | 'land' | 'slide' | 'lane' | 'tick' | 'coffee' | 'close' | 'trip' | 'crash' | 'bump' | 'bowl' | 'bell' | 'slam' | 'door' | 'horn' | 'train'
-  | 'beep' | 'stamp' | 'cut' | 'whoosh' | 'gate' | 'splash' | 'crank' | 'clock' | 'late' | 'pulse' | 'go' | 'brush' | 'fall' | 'thump';
+  | 'beep' | 'stamp' | 'cut' | 'whoosh' | 'gate' | 'splash' | 'crank' | 'clock' | 'late' | 'pulse' | 'go' | 'brush' | 'fall' | 'thump'
+  | 'type' | 'roll' | 'paper' | 'key' | 'latch' | 'flick' | 'mew' | 'purr' | 'pad';
 
 /** What the game needs from the audio engine. */
 export interface Sound {

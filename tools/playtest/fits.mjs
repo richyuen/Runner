@@ -50,8 +50,9 @@ async function measure([left = 0, top = 0, right = 0, bottom = 0]) {
     run: [() => (running(), hud.hint('left')), [...top3, '.hint', '.hold svg']],
     low: [() => (running(), hud.clock(8.4, false), hud.pop('−2.5', 'bad')), [...top3, '.count', '.pop']],
     praise: [() => (running(), hud.pop('Late jump'), hud.pop('Close'), hud.pop('+1.0', 'time')), [...top3, '.pop']],
+    evening: [() => (running(), hud.evening(true), hud.hour(22.8), hud.progress(4, 0.5), hud.pass(true)), ['.clock', '.where', '.pass', '.hold svg']],
     paused: [() => (running(), hud.paused(true)), [...top3, '.pause h2', '.pause button', '.switches button']],
-    'on time': [() => (running(), hud.onTime(week, 24.9, 298765, best.score)), [...top3, '.verdict .glyph', '.verdict .word', '.verdict .note', '.card']],
+    'on time': [() => (running(), hud.clock(1.9, false), hud.onTime(week, 24.9, 298765, best.score)), [...top3, '.count', '.verdict .glyph', '.verdict .word', '.verdict .note', '.card']],
     late: [() => (running(), hud.clock(0, false), hud.late(late)), ['.clock', '.verdict .glyph', '.verdict .word', '.verdict .note', '.card', '.result .press']],
   };
   const wrong = [];
@@ -204,5 +205,5 @@ await Promise.all(
   }),
 );
 if (table.length) console.table(table);
-console.log(`${done / 2} page sizes, 7 screens and 6 openings each: ${table.length ? `${table.length} things do not fit` : 'everything fits'}`);
+console.log(`${done / 2} page sizes, 8 screens and 6 openings each: ${table.length ? `${table.length} things do not fit` : 'everything fits'}`);
 process.exit(table.length ? 1 : 0);

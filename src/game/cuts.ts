@@ -1,16 +1,14 @@
 import * as THREE from 'three';
 import { BEAT } from '../audio/score';
 import { clamp, easeIn, easeInOut, easeOut, lerp, Rng, smooth, TAU } from '../core/math';
-import { InkMaterial } from '../render/InkMaterial';
-import { CAST_LAYER, FX, SUN_SPAN } from '../render/Pipeline';
+import { CAST_LAYER, FX } from '../render/Pipeline';
 import { U } from '../render/uniforms';
 import { TITLE, titleScenery } from '../world/scenery';
-import type { Game, Script } from './Game';
+import { Evening } from './evening';
+import type { Script } from './Game';
 import { layout } from './side';
+import { Stagecraft, V } from './stagecraft';
 import type { ZoneId } from './zones';
-
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const FORWARD = V(0, 0, -1);
 
 interface Lead {
   until: number;
@@ -38,109 +36,10 @@ const LEADS: Partial<Record<ZoneId, Lead[]>> = {
 export const BESIDE: Record<ZoneId, 'left' | 'right'> = { street: 'right', bike: 'right', bus: 'left', station: 'right', train: 'right', office: 'right' };
 
 /** The smash cuts between zones, each a little film of under two seconds. Any key skips. */
-export class Cuts {
-  readonly set = new THREE.Group();
-  private solid: InkMaterial[] = [];
-  private pos = V();
-  private look = V();
+export class Cuts extends Stagecraft {
   private eye = V();
-  /** By how much the last shot overran its beat, for the next one to make up. */
-  private over = 0;
-
-  constructor(private g: Game) {}
-
-  // ---------------------------------------------------------------- stagecraft
-
-  private prop(name: string, seed = 0.31, dark = 0, parent: THREE.Object3D = this.set) {
-    const mat = new InkMaterial();
-    mat.uniforms.uInst!.value = new THREE.Vector4(seed, 0, dark, 0);
-    this.solid.push(mat);
-    const m = new THREE.Mesh(this.g.assets.get(name), mat);
-    m.layers.enable(CAST_LAYER);
-    m.frustumCulled = false;
-    parent.add(m);
-    return m;
-  }
-
-  private strike() {
-    this.set.clear();
-    for (const m of this.solid) {
-      m.dispose();
-      m.shadow.dispose();
-    }
-    this.solid.length = 0;
-    this.g.hero.face('plain');
-    this.g.hero.hat();
-  }
-
-  /** Clear the floor for a staged scene. `span` is how much of it the sun's shadows need to cover. */
-  private stage(look: Parameters<Game['look']>[0], span = SUN_SPAN) {
-    const g = this.g;
-    g.fresh = true;
-    FX.span = span;
-    g.state = 'cut';
-    g.skip = false;
-    g.staged = true;
-    g.stage.root.visible = g.outside.root.visible = false;
-    g.sky.set('clear', false);
-    g.bits.clear();
-    this.strike();
-    g.look(look);
-    U.uBend.value.set(0, 0, 8, 0);
-    U.uSway.value.set(0, 0, 0);
-    g.drift.set(0, 0, 0);
-    FX.uFoe.value.set(0.5, 0.52);
-    g.hero.root.visible = g.hero.scarf.mesh.visible = false;
-    g.hero.root.rotation.set(0, 0, 0);
-    g.hero.body.rotation.set(0, 0, 0);
-    g.hero.smear.value.set(0, 0, 0);
-    g.bike.root.visible = false;
-    FX.shutter = 1 / 72;
-    g.aim(0, 0, 0);
-  }
-
-  private cast(clip: Parameters<Game['hero']['play']>[0], x: number, y: number, z: number, ry = 0) {
-    const h = this.g.hero;
-    h.root.visible = h.scarf.mesh.visible = true;
-    h.root.position.set(x, y, z);
-    h.root.rotation.set(0, ry, 0);
-    h.rate = 1;
-    h.play(clip, 60, true);
-    h.snap();
-    h.update(0, V());
-  }
-
-  private cam(dt: number, px: number, py: number, pz: number, lx: number, ly: number, lz: number, fov: number, roll = 0, near?: number) {
-    this.g.rig.shot(dt, this.pos.set(px, py, pz), this.look.set(lx, ly, lz), fov, roll, near);
-  }
-
-  /** Upright, the words and the card are at the foot of the page: 1 where what matters has to sit higher up. */
-  private get raised() {
-    return this.g.rig.upright ? 1 : 0;
-  }
-
-  /** Her arm reaching from one point to another: the sleeve stretches, the hand does not. */
-  private arm(seed = 1) {
-    const root = new THREE.Group();
-    this.set.add(root);
-    const sleeve = this.prop('sleeve', seed, 0, root);
-    const hand = this.prop('hand', seed, 0, root);
-    return {
-      root,
-      hand,
-      reach(from: THREE.Vector3, to: THREE.Vector3, twist = 0) {
-        const d = to.clone().sub(from);
-        const len = Math.max(0.05, d.length() - 0.13);
-        root.position.copy(from);
-        root.quaternion.setFromUnitVectors(FORWARD, d.normalize());
-        root.rotateZ(twist);
-        // stretched thin, like chewing gum
-        const thin = clamp(1.25 / Math.sqrt(len), 0.5, 1.15);
-        sleeve.scale.set(thin, thin, len);
-        hand.position.set(0, 0, -len - 0.01);
-      },
-    };
-  }
+  /** What comes after the time clock, on the same floor. */
+  readonly evening = new Evening(this.g, this.set, this.solid);
 
   // ---------------------------------------------------------------- run-ins
 
@@ -799,6 +698,8 @@ export class Cuts {
       card.position.copy(arm.hand.position).add(V(0, 0, -0.2));
       if (k >= 1 && !done) {
         done = true;
+        // that was that
+        g.juice.late = 0;
         g.sfx('beep');
         g.sfx('stamp');
         g.sfx('go', 0.8);

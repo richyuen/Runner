@@ -84,5 +84,39 @@
       for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return { pcm: btoa(s), onsets: +onsets(l).toFixed(1), clipped, ...split(l) };
     },
+    /** Everything the game asked for, as [when, what, ...with]. Also how loud each half second came out. */
+    async replay(log, seconds) {
+      const ctx = new OfflineAudioContext(2, SR * seconds, SR);
+      const e = new Engine();
+      for (const [k, w] of waves) e.learn(k, w);
+      e.attach(ctx);
+      const STEP = 0.04;
+      let n = 0;
+      for (let t = STEP; t < seconds - 0.1; t += STEP) {
+        ctx.suspend(t).then(() => {
+          for (; n < log.length && log[n][0] <= t; n++) e[log[n][1]]?.(...log[n].slice(2).map((v) => v ?? undefined));
+          e.pump(0.1);
+          ctx.resume();
+        });
+      }
+      const b = await ctx.startRendering();
+      const [l, r] = [b.getChannelData(0), b.getChannelData(1)];
+      const pcm = new Int16Array(l.length * 2);
+      for (let i = 0; i < l.length; i++) {
+        pcm[i * 2] = Math.max(-1, Math.min(1, l[i])) * 32767;
+        pcm[i * 2 + 1] = Math.max(-1, Math.min(1, r[i])) * 32767;
+      }
+      const bytes = new Uint8Array(pcm.buffer);
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const half = SR / 2;
+      const loud = [];
+      for (let i = 0; i + half <= l.length; i += half) {
+        let v = 0;
+        for (let k = 0; k < half; k++) v += l[i + k] ** 2 + r[i + k] ** 2;
+        loud.push(10 * Math.log10(v / half / 2 + 1e-9));
+      }
+      return { pcm: btoa(s), loud };
+    },
   };
 </script>

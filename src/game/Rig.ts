@@ -246,8 +246,18 @@ export class Rig {
     else if (Math.abs(pos.x - look.x) + Math.abs(pos.z - look.z) < 0.01) this.cam.up.set(0, 0, -1);
     this.cam.lookAt(look);
     this.cam.rotateZ(roll + n(3, 37) * j * 0.05);
-    const tall = this.aspect < 1 ? clamp((1 - this.aspect) / 0.55) : 0;
-    this.setFov(fov + tall * 22);
+    this.setFov(this.staged(fov));
+  }
+
+  /** Upright there is so little room to either side that a staged shot needs a wider lens. */
+  private staged(fov: number) {
+    return fov + (this.aspect < 1 ? clamp((1 - this.aspect) / 0.55) : 0) * 22;
+  }
+
+  /** How far back a staged shot has to stand to get this much on the page, in metres across and up. */
+  back(fov: number, across: number, up = 0) {
+    const high = 2 * Math.tan((this.staged(fov) * Math.PI) / 360);
+    return Math.max(across / (high * this.aspect), up / high);
   }
 
   /** `rise`: how far up the page everything is moved, as a part of its height. */

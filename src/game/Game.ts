@@ -39,6 +39,7 @@ const forecast = (day: number) => WEATHERS[(day - 1) % WEATHERS.length]!;
 const BERTH = 0.34;
 const BEST_KEY = 'runner.best';
 const PREFS_KEY = 'runner.prefs';
+const EVENINGS_KEY = 'runner.evenings';
 
 /** localStorage, if the browser lets us have it. */
 const recall = <T extends object>(key: string, or: T): T => {
@@ -102,6 +103,8 @@ export class Game {
   best: Best = recall(BEST_KEY, { score: 0, day: 0 });
   /** How each day so far has ended. */
   days: DayRecord[] = [];
+  /** How many evenings she has had: the first of them is told from beginning to end. */
+  evenings = recall(EVENINGS_KEY, { seen: 0 }).seen;
   private prefs = recall(PREFS_KEY, { mute: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
   zone: Zone = ZONES.street;
   level: Level = { length: 1, obstacles: [], pickups: [], path: [] };
@@ -256,6 +259,7 @@ export class Game {
 
   begin() {
     this.hud.clear();
+    this.juice.late = 0;
     this.script = this.commute();
   }
 
@@ -271,6 +275,22 @@ export class Game {
     })(this);
   }
 
+  /** What is left of the day once she has clocked in, and then it is tomorrow. */
+  private *evening(): Script {
+    if (!(yield* this.cuts.evening.play(this.evenings))) return;
+    this.evenings++;
+    if (!this.auto) remember(EVENINGS_KEY, { seen: this.evenings });
+  }
+
+  /** One evening by itself, or only some scenes of it, and the morning after. For testing. */
+  night(which: number | string) {
+    this.hud.clear();
+    this.script = (function* (g: Game): Script {
+      yield* g.cuts.evening.play(which);
+      yield* g.commute(0, 2);
+    })(this);
+  }
+
   /** The whole game, in order. */
   private *commute(from = 0, day = 1): Script {
     if (!from) {
@@ -281,14 +301,18 @@ export class Game {
     for (this.day = day; ; this.day++, from = 0) {
       this.weather = forecast(this.day);
       if (!from) {
-        yield* this.cuts.morning();
+        // what the clock says when the alarm goes off is what she will have
         this.left = Math.max(this.left, START - (this.day - 1) * 1.5);
+        this.hud.score(this.scoreV, 1, this.day);
+        this.hud.progress(0, 0);
+        yield* this.cuts.morning();
       }
       for (const id of ORDER.slice(from)) {
         yield* this.cuts.before(id);
         if (!(yield* this.play(id))) return;
       }
       yield* this.cuts.punch();
+      yield* this.evening();
     }
   }
 
@@ -362,6 +386,9 @@ export class Game {
       }
       yield;
     }
+    this.cuts.evening.warm();
+    this.draw();
+    yield;
     this.weather = live;
     this.day = 1;
     this.seed ^= 1;
