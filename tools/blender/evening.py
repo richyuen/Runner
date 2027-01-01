@@ -811,6 +811,19 @@ def asleep():
         sliver(B, (x, z), q, rng.uniform(.003, .007), y, 'bluedark' if i % 3 else 'slate')
     reg(B, 'sleep_blanket', 70)
 
+    # and what somebody heavy does to all that. Flat here, and laid over whatever is there when it lies down
+    B = MB()
+    for i in range(34):
+        a = TAU * (i + rng.uniform(-.35, .35)) / 34
+        r0, r1 = rng.uniform(.150, .172), rng.uniform(.205, .300)
+        p, q = V(math.cos(a) * r0, 0, math.sin(a) * r0), V(math.cos(a + .10) * r1, 0, math.sin(a + .10) * r1)
+        side = (q - p).normalized().cross(V(0, 1, 0)) * rng.uniform(.0025, .0055) / 2
+        m = 7
+        wide = [min(t / .3, (1 - t) / .7) for t in (i / m for i in range(m + 1))]
+        rows = [(p.lerp(q, j / m) - side * wide[j], p.lerp(q, j / m) + side * wide[j]) for j in range(m + 1)]
+        B.add([v for row in rows for v in row], [(2 * j, 2 * j + 2, 2 * j + 3, 2 * j + 1) for j in range(m)], 'fog')
+    reg(B, 'sleep_crease', None)
+
     # her hair: cut straight all round, and spread out on both sides of her
     B = MB()
     def lock(a, c, b, w, y):
@@ -868,235 +881,6 @@ def hat():
 hat()
 
 
-# ---------------------------------------------------------------------------
-# The cat
-# ---------------------------------------------------------------------------
-GINGER, TABBY, WHITE = 'ginger', 'tabby', 'paper'
-
-
-def skull(k):
-    """Rings of its head from chin to crown: height, half width, half depth, how far back."""
-    return [(-.044 * k, .018 * k, .020 * k, -.022 * k), (-.038 * k, .032 * k, .034 * k, -.014 * k), (-.026 * k, .045 * k, .044 * k, -.006 * k), (-.008 * k, .0555 * k, .050 * k, 0),
-            (.012 * k, .0560 * k, .051 * k, .002 * k), (.028 * k, .0490 * k, .046 * k, .004 * k), (.040 * k, .0360 * k, .035 * k, .006 * k), (.047 * k, .0180 * k, .018 * k, .008 * k)]
-
-
-def cat_head(shut=False, wide=1.0):
-    """It looks at us. The middle of its head is where its neck joins on."""
-    rng = random.Random(31)
-    B = MB()
-    rings = [oval((0, y, z), rx, ry, 28, 2.1) for z, rx, ry, y in skull(1)]
-    B.loft(rings, GINGER)
-    # which point of the head is at (x, z), seen from the front
-    def on_face(x, z, lift=.001):
-        rows = skull(1)
-        i = max(0, min(len(rows) - 2, next((j for j in range(len(rows) - 1) if rows[j + 1][0] >= z), len(rows) - 2)))
-        t = (z - rows[i][0]) / (rows[i + 1][0] - rows[i][0])
-        rx, ry, yy = [rows[i][c] + (rows[i + 1][c] - rows[i][c]) * t for c in (1, 2, 3)]
-        q = min(abs(x) / rx, .985)
-        return V(x, yy - ry * (1 - q ** 2.1) ** (1 / 2.1) - lift, z)
-
-    def paint(pts, mat, lift):
-        mid = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
-        big = max(p[0] for p in pts) - min(p[0] for p in pts) > .03
-        if big:
-            pts = [(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for a, b in zip(pts, pts[1:] + pts[:1]) for t in (0, .5)]
-        m = 6 if big else 3
-        vs = [on_face(*mid, lift)]
-        for r in range(1, m + 1):
-            vs += [on_face(mid[0] + (x - mid[0]) * r / m, mid[1] + (z - mid[1]) * r / m, lift) for x, z in pts]
-        n = len(pts)
-        fs = [(0, i + 1, (i + 1) % n + 1) for i in range(n)]
-        for r in range(m - 1):
-            a, b = 1 + r * n, 1 + (r + 1) * n
-            fs += [(a + i, b + i, b + (i + 1) % n, a + (i + 1) % n) for i in range(n)]
-        B.add(vs, fs, mat)
-    # white from between its eyes down over the nose and the cheeks
-    half = [(0, .030), (.0045, .016), (.0085, .002), (.017, -.005), (.030, -.010), (.039, -.018), (.041, -.027), (.034, -.036), (.018, -.0425), (0, -.0435)]
-    paint([(x, z) for x, z in half[::-1]] + [(-x, z) for x, z in half[1:-1]], WHITE, .0009)
-    # muzzle: two cushions and a chin
-    for s in (1, -1):
-        B.ellipsoid((s * .0115, -.0515, -.0175), (.0155, .0135, .0105), WHITE, 12, 8)
-    B.ellipsoid((0, -.0470, -.0295), (.0120, .0110, .0075), WHITE, 10, 6)
-    B.loft([[V(x * w, y, z) for x in (-1, 0, 1)] for w, y, z in ((.0062, -.0655, -.0070), (.0050, -.0668, -.0100), (.0004, -.0655, -.0142))], 'lip', closed=False)
-    nose = [(-.0066, -.0062), (.0066, -.0062), (.0040, -.0115), (0, -.0140), (-.0040, -.0115)]
-    flat(B, [(x, z) for x, z in nose[::-1]], -.0672, 'lip')
-    for s in (1, -1):
-        pts = [(0, -.0140), (s * .0030, -.0205), (s * .0100, -.0222), (s * .0165, -.0190)]
-        for a, b in zip(pts, pts[1:]):
-            p, q = V(a[0], -.0668 + abs(a[0]) * .32, a[1]), V(b[0], -.0668 + abs(b[0]) * .32, b[1])
-            B.tube([p, q], [.0009, .0007], 5, 'ink')
-        # stripes: three over the forehead, two across each cheek
-        for x0, z0, x1, z1, w in ((.008, .026, .0055, .044, .0052), (.020, .025, .017, .041, .0046), (.043, .006, .054, .004, .0036), (.042, -.002, .0535, -.007, .0034)):
-            d = V(x1 - x0, z1 - z0, 0)
-            n_ = V(-d.y, d.x, 0).normalized() * w / 2
-            quad = [(s * x0, z0), (s * (x0 + d.x * .5 - n_.x), z0 + d.y * .5 - n_.y), (s * x1, z1), (s * (x0 + d.x * .5 + n_.x), z0 + d.y * .5 + n_.y)]
-            paint(quad if (quad[1][0] - quad[0][0]) * (quad[2][1] - quad[0][1]) - (quad[2][0] - quad[0][0]) * (quad[1][1] - quad[0][1]) > 0 else quad[::-1], TABBY, .0008)
-        # ears, pink on the inside
-        base = V(s * .0325, .004, .030)
-        tip = V(s * .0520, .006, .0860)
-        ring = lambda c, w, d: [c + V(s * math.cos(TAU * i / 10) * w * .92, math.sin(TAU * i / 10) * d, -math.cos(TAU * i / 10) * w * .42) for i in range(10)]
-        B.loft([ring(base + V(0, 0, -.006), .0225, .0120), ring(base.lerp(tip, .35), .0180, .0085), ring(base.lerp(tip, .72), .0090, .0048), ring(tip, .0012, .0010)], GINGER)
-        inner = [base + V(-s * .0125, -.0125, .004), base + V(s * .0120, -.0110, -.006), base.lerp(tip, .84) + V(0, -.0050, 0)]
-        B.add(inner, [(0, 1, 2) if s > 0 else (0, 2, 1)], 'blush')
-        # whiskers
-        for dz, out, drop in () if shut else ((.002, .060, .006), (-.003, .064, -.006), (-.008, .056, -.018)):
-            B.tube([(s * .018, -.060, -.0165 + dz * .6), (s * (.018 + out * .5), -.056, -.0150 + dz + drop * .3), (s * (.018 + out), -.044, -.0165 + dz + drop)], [.00075, .0006, .0002], 4, 'paper')
-        # eyes: at this hour they are nearly all pupil
-        ex, ez, rx, rz = .0235, .0040, .0108, .0100
-        if shut:
-            arc = [(ex + math.cos(math.radians(a)) * .0135, ez - .001 + math.sin(math.radians(a)) * .0070) for a in range(195, 346, 15)]
-            for a, b in zip(arc, arc[1:]):
-                B.tube([on_face(s * a[0], a[1], .0008), on_face(s * b[0], b[1], .0008)], .0019, 5, 'ink')
-            continue
-        # the lid is a little lower on the inside, and that is all the expression it has
-        egg = lambda q: [(s * ex + math.cos(TAU * i / 22) * rx * q, ez + math.sin(TAU * i / 22) * rz * q * (1 if math.sin(TAU * i / 22) < 0 else .82 + .16 * s * math.cos(TAU * i / 22))) for i in range(22)]
-        paint(egg(1.20), 'ink', .0012)
-        paint(egg(1.0), 'tactile', .0019)
-        paint([(s * ex + math.cos(TAU * i / 18) * .0066 * wide, ez - .0006 + math.sin(TAU * i / 18) * .0076) for i in range(18)], 'ink', .0026)
-        paint([(s * ex + .0026 + math.cos(TAU * i / 10) * .0021, ez + .0030 + math.sin(TAU * i / 10) * .0022) for i in range(10)], 'paper', .0034)
-    return B
-
-
-reg(cat_head(), 'cat_head', 60)
-
-
-def fur(B, way, mat, belly=None, seg=18, stripes=(), sq=2.0):
-    """A body along a line of (x, z, half height, half width). belly: how much of it is white underneath, 0..1."""
-    pts = [V(x, 0, z) for x, z, _, _ in way]
-    rings = []
-    for i, (x, z, h, w) in enumerate(way):
-        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
-        up = V(-d.z, 0, d.x)
-        if up.z < 0 and abs(d.x) > .2:
-            up = -up
-        rings.append([pts[i] + up * math.sin(TAU * k / seg) * h + V(0, 1, 0) * math.cos(TAU * k / seg) * w for k in range(seg)])
-    B.loft(rings, mat)
-    if belly:
-        # u = .75 is straight down
-        m = len(rings) - 1
-        for a in range(m * 3):
-            v0, v1 = a / 3, (a + 1) / 3
-            k0, k1 = (belly(v / m) for v in (v0, v1))
-            if k0 <= 0 and k1 <= 0:
-                continue
-            n = 8
-            row = lambda v, k: [on(rings, .75 + (j / n - .5) * max(k, .02), v) for j in range(n + 1)]
-            p, q = row(v0, k0), row(v1, k1)
-            vs = [c + nn * .0012 for c, nn in p] + [c + nn * .0012 for c, nn in q]
-            fs = []
-            for j in range(n):
-                f = (j, j + 1, j + n + 2, j + n + 1)
-                e = (vs[f[1]] - vs[f[0]]).cross(vs[f[3]] - vs[f[0]])
-                fs.append(f if e.dot(p[j][1]) > 0 else f[::-1])
-            B.add(vs, fs, WHITE)
-    for v, w, reach in stripes:
-        for s in (1, -1):
-            B.paint(rings, [(.25, v), (.25 + s * reach * .5, v + .06), (.25 + s * reach, v + .02)], w, TABBY, n=8, lift=.0016)
-    return rings
-
-
-def leg(B, pts, r, sock=.45, mat=GINGER):
-    """Down to a white paw."""
-    B.tube(pts, r, 10, mat)
-    a, b = V(pts[-2]), V(pts[-1])
-    c = a.lerp(b, 1 - sock)
-    k = r[-2] + (r[-1] - r[-2]) * (1 - sock)
-    B.tube([c, b], [k + .0014, r[-1] + .0016], 10, WHITE)
-    way = V(-1, 0, 0)
-    B.ellipsoid(b + way * .008 + V(0, 0, .001), (.019, .0135, .0105), WHITE, 12, 7)
-
-
-def tail(B, pts, r=.0125):
-    """With rings round it."""
-    n = len(pts)
-    B.tube(pts, [r * (1.1 - .15 * i / n) for i in range(n - 1)] + [r * .5], 9, GINGER)
-    for i in range(1, n - 1, 2):
-        a, b = V(pts[i]), V(pts[i]).lerp(V(pts[i + 1]), .45)
-        B.tube([a, b], r * 1.12, 9, TABBY)
-
-
-def cats():
-    """Its body, looking to the left, in the handful of attitudes that it can be bothered with. The head goes on in the game."""
-    # two steps of a walk, and it only needs the two
-    for name, a in (('cat_walk_a', 1), ('cat_walk_b', -1)):
-        B = MB()
-        fur(B, [(-.165, .232, .022, .020), (-.145, .222, .045, .036), (-.100, .200, .060, .046), (-.030, .192, .060, .050), (.050, .194, .060, .052), (.110, .200, .056, .046), (.145, .204, .034, .030), (.158, .206, .012, .012)],
-            GINGER, lambda t: .36 if t < .45 else .30 * (1 - t) * 1.6, stripes=[(2.3, .012, .20), (3.0, .013, .22), (3.7, .013, .22), (4.4, .012, .20), (5.0, .010, .18)])
-        for y, s in ((-.028, 1), (.028, -1)):
-            k = a * s
-            leg(B, [(-.105, y, .180), (-.108 - .022 * k, y, .095), (-.110 - .052 * k, y, .014 + (.022 if k < 0 else 0))], [.030, .0155, .0115])
-            leg(B, [(.105, y, .190), (.122 + .018 * k, y, .105), (.118 + .046 * k, y, .060), (.108 + .050 * k, y, .014 + (.020 if k > 0 else 0))], [.040, .022, .0130, .0115])
-        sway = .016 * a
-        tail(B, [(.148, 0, .212), (.176, sway * .2, .258), (.188, sway * .6, .320), (.180, sway, .380), (.166, sway * .8, .430), (.170, sway * .5, .474), (.194, sway * .2, .498), (.220, 0, .488), (.228, 0, .462)])
-        reg(B, name, 50)
-
-    # standing, and leaning on somebody: the near foreleg is a thing of its own, see below
-    B = MB()
-    fur(B, [(-.168, .226, .022, .020), (-.156, .219, .038, .031), (-.140, .211, .051, .041), (-.118, .199, .060, .047), (-.085, .191, .062, .049), (-.034, .190, .060, .050), (.010, .195, .061, .052), (.046, .200, .062, .054), (.080, .205, .062, .052), (.108, .208, .060, .049), (.132, .209, .046, .040), (.150, .208, .030, .026), (.160, .206, .012, .012)],
-        GINGER, seg=26, stripes=[(4.2, .012, .20), (5.0, .013, .22), (5.9, .013, .22), (6.8, .012, .20), (7.8, .010, .18)])
-    B.ellipsoid((-.136, 0, .194), (.048, .0395, .056), WHITE, 22, 14, rot(0, -28, 0))
-    B.ellipsoid((-.040, 0, .158), (.110, .0410, .034), WHITE, 24, 12)
-    leg(B, [(-.100, .030, .185), (-.110, .030, .125), (-.116, .030, .066)], [.030, .0165, .0120], .62)
-    for y, k in ((-.030, .6), (.030, -.5)):
-        leg(B, [(.105, y, .194), (.120 + .018 * k, y, .108), (.120 + .040 * k, y, .060), (.108 + .044 * k, y, .014)], [.042, .023, .0130, .0115])
-    tail(B, [(.150, 0, .214), (.186, .004, .250), (.214, .010, .305), (.216, .012, .365), (.196, .008, .415), (.192, .002, .460), (.214, -.004, .488), (.238, -.006, .480)])
-    reg(B, 'cat_reach', 50)
-
-    # sitting up, with its tail round its feet
-    B = MB()
-    fur(B, [(-.078, .262, .020, .020), (-.066, .240, .042, .036), (-.044, .190, .058, .047), (-.016, .130, .074, .056), (.012, .082, .078, .062), (.030, .046, .056, .056), (.036, .022, .030, .036)],
-        GINGER, lambda t: .46 - .30 * t, stripes=[(2.0, .012, .18), (2.7, .013, .20), (3.4, .014, .20), (4.1, .013, .18)])
-    for y in (-.022, .022):
-        leg(B, [(-.072, y, .170), (-.082, y, .080), (-.084, y, .012)], [.026, .0150, .0115])
-    for s in (1, -1):
-        B.ellipsoid((.012, s * .046, .052), (.050, .024, .046), GINGER, 14, 8)
-        B.ellipsoid((-.048, s * .050, .0115), (.026, .0135, .0105), WHITE, 12, 7)
-    tail(B, [(.064, 0, .020), (.098, -.020, .015), (.104, -.062, .014), (.066, -.094, .014), (.010, -.100, .014), (-.044, -.086, .014), (-.078, -.066, .014)])
-    reg(B, 'cat_sit', 50)
-
-    # one foreleg, put out to see whether she is still alive: a metre... no, twenty centimetres of it, to the left
-    B = MB()
-    B.ellipsoid((.004, 0, .002), (.040, .030, .040), GINGER, 20, 12)
-    B.tube([(.004, 0, .002), (-.025, 0, .004), (-.06, 0, .004), (-.12, 0, .0), (-.170, 0, -.002)], [.034, .029, .0235, .0185, .0160], 18, GINGER)
-    B.tube([(-.055, 0, .004), (-.06, 0, .004), (-.12, 0, .0), (-.172, 0, -.002)], [.0238, .0250, .0200, .0172], 18, WHITE)
-    B.ellipsoid((-.184, 0, -.001), (.024, .0215, .0195), WHITE, 14, 9)
-    for y in (-.0125, -.0042, .0042, .0125):
-        B.ellipsoid((-.2015, y, -.003 + abs(y) * .1), (.0095, .0058, .0105), WHITE, 9, 6)
-    for y in (-.0083, 0, .0083):
-        B.tube([(-.2090, y, .004), (-.2030, y, .0135)], [.0004, .0008], 4, 'ink')
-    reg(B, 'cat_arm', 60)
-
-    # curled up, from above: stood on end, like the bed it is on. Asleep before anybody
-    B = MB()
-    K, spine = 50, []
-    for i in range(K):
-        t = i / (K - 1)
-        a = math.radians(160 - 290 * t)
-        w = .040 + .030 * smoothstep(0, .34, t) + .007 * math.exp(-((t - .74) / .13) ** 2) - .046 * smoothstep(.84, 1, t)
-        spine.append((V(math.cos(a) * .084, 0, math.sin(a) * .080), w, a))
-    loops = [[c + V(math.cos(a), 0, math.sin(a)) * math.cos(TAU * k / 20) * w + V(0, -1, 0) * math.sin(TAU * k / 20) * w * .78 for k in range(20)] for c, w, a in spine]
-    B.loft(loops, GINGER)
-    B.ellipsoid((.0, .006, .0), (.060, .044, .058), GINGER, 20, 10)
-    B.ellipsoid((-.056, .004, .000), (.058, .040, .062), GINGER, 20, 10)
-    for t in (.24, .32, .40, .48, .56, .64):
-        v = t * (K - 1)
-        B.paint(loops, [(.005, v), (.11, v + 1.1), (.21, v + .5)], .012, TABBY, n=9, lift=.0016)
-    # a thigh, two white feet, and a tail to keep its nose warm
-    B.ellipsoid((.022, -.026, -.056), (.060, .038, .046), GINGER, 20, 10, rot(0, 24, 0))
-    B.ellipsoid((-.036, -.056, -.030), (.030, .015, .014), WHITE, 14, 8, rot(0, -18, 0))
-    B.ellipsoid((-.030, -.050, .004), (.028, .014, .013), WHITE, 14, 8, rot(0, 10, 0))
-    way = [(-.046 - .004, -.030, -.066), (-.082, -.040, -.050), (-.108, -.046, -.020), (-.116, -.050, .014), (-.106, -.054, .042), (-.090, -.058, .056)]
-    fine = []
-    for a, b in zip(way, way[1:]):
-        fine += [V(a).lerp(V(b), q / 3) for q in range(3)]
-    tail(B, fine + [V(way[-1])], .0165)
-    h = cat_head(shut=True)
-    B.merge(h, Matrix.Translation((-.040, -.062, .050)) @ rot(-6, 58, 0))
-    reg(B, 'cat_curl', 60)
-
-
-cats()
-
 for o, t in KIT:
     print('%-14s %6d tris' % (o.name, t))
 if not arg('noexport'):
@@ -1123,12 +907,7 @@ if out:
     shot('door', ['homedoor', 'homedoor_leaf'], (.8, -5, 1.3), (0, 0, 1.05), 50, homedoor_leaf=T((.47, 0, 0)) @ rot(0, 0, 70))
     shot('room', ['room', 'bed', 'pillow', 'bedside'], (0, -8.5, 1.5), (0, 0, 1.1), 32, (900, 600), bed=T((.25, -.55, 0)), pillow=T((1.05, -.55, .48)), bedside=T((-1.3, -.35, 0)))
     shot('bed', ['bed', 'pillow', 'bedside', 'hat_off'], (.1, -4, 1.0), (0, 0, .4), 50, (900, 560), pillow=T((.76, 0, .48)), bedside=T((-1.4, 0, 0)), hat_off=T((-1.28, -.05, .57)))
-    shot('asleep', ['sleep_sheet', 'sleep_pillow', 'sleep_blanket', 'sleep_hair', 'cat_curl'], (0, -2.6, 1.45), (0, 0, 1.42), 60, (900, 560), cat_curl=T((.33, .05, 1.22)))
-    shot('cat_head', ['cat_head'], (.08, -.55, .05), (0, 0, .01), 60)
-    shot('cat_side', ['cat_head'], (-.5, -.22, .05), (0, 0, .01), 60)
-    for n, h in (('cat_walk_a', (-.185, 0, .262)), ('cat_sit', (-.088, 0, .300))):
-        shot(n, [n, 'cat_head'], (-.25, -1.25, .32), (0, 0, .22), 50, cat_head=T(h) @ rot(0, 0, -62))
-    shot('cat_arm', ['cat_arm'], (-.1, -.7, .12), (-.1, 0, 0), 60)
+    shot('asleep', ['sleep_sheet', 'sleep_pillow', 'sleep_blanket', 'sleep_hair'], (0, -2.6, 1.45), (0, 0, 1.42), 60, (900, 560))
     shot('mount', ['peak_a', 'peak_b'], (0, -150, 30), (0, 0, 22), 42, (1000, 520), peak_b=T((74, 50, 0)))
     shot('hill', ['hill', 'bar_rest'], (30, -120, 0), (30, 0, -4), 50, (1000, 400), bar_rest=T((64, 0, 0)) @ Matrix.Diagonal((22, 1, 1, 1)))
     shot('desk', ['desk'], (0, -2.6, 1.6), (0, 0, .8), 32)

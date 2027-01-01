@@ -52,7 +52,7 @@ To host a copy somewhere else:
 npm run build
 ```
 
-That writes about 17 MB of static files to `dist/`. They work from any folder on any web host.
+That writes about 18 MB of static files to `dist/`. They work from any folder on any web host.
 
 ## How it is made
 
@@ -61,7 +61,7 @@ That writes about 17 MB of static files to `dist/`. They work from any folder on
 | `src/game` | rules, the two level builders, camera, zones, cut-scenes |
 | `src/render` | the ink look: flat paint, then fine outlines and hatching drawn larger than the screen and shrunk, then speed lines, then paper and grade |
 | `src/world` | placing scenery, weather, the colour script |
-| `src/actors`, `src/fx` | the runner, her scarf and bike; dust, sparks and paper |
+| `src/actors`, `src/fx` | the runner, her scarf and bike, the cat; dust, sparks and paper |
 | `src/audio` | every sound is computed when the page loads; there are no audio files |
 | `src/ui` | everything drawn over the picture |
 | `tools/blender` | Python scripts that model, rig and animate everything |
@@ -90,6 +90,7 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 | `node tools/playtest/controls.mjs` | whether every key, swipe, button and menu works, and skipping and pausing in the evening |
 | `node tools/playtest/speed.mjs "go&seed=5" 45` | real-time frame rate, and where any hitches are |
 | `node tools/playtest/camera.mjs` | whether the camera ever jumps or goes inside something and, from the side, how long you get to see what is coming on a page of any shape |
+| `node tools/playtest/cat.mjs` | whether the cat moves smoothly, and really rests on her when it is on top of her |
 | `node tools/playtest/days.mjs 8 10` | how far players of every standard would get, from perfect to fast asleep |
 | `node tools/playtest/hints.mjs` | whether the first day's hints can be trusted: it does what they say and nothing else |
 | `node tools/playtest/film.mjs out.jpg "zone=train&day=3&auto" 2 0.5 12` | a contact sheet of any moment |

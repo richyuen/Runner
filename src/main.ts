@@ -1,3 +1,4 @@
+import { Cat } from './actors/Cat';
 import { Engine } from './audio/Engine';
 import { Input } from './core/Input';
 import { Game } from './game/Game';
@@ -47,7 +48,8 @@ async function start() {
   game.toTitle();
 
   const q = new URLSearchParams(location.search);
-  const rest = Promise.all(LATER.map((k) => assets.kit(at(k)))).then(() => {
+  const rest = Promise.all([assets.rig(at('cat')), ...LATER.map((k) => assets.kit(at(k)))]).then(([cat]) => {
+    game.cat = new Cat(cat);
     for (const n of ['press', 'smile', 'sleep'] as const) game.hero.learn(n, assets.get(`face_${n}`));
   });
   // without it there are no evenings, and the game goes straight on to the next day

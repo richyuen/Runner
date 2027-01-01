@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ahead, BASE, type Cat, LIE, mix, moves, type Pose, SIT, STAND, track } from '../actors/Cat';
 import { SLOW_BPM } from '../audio/score';
 import type { Section } from '../audio/Sound';
 import { backOut, clamp, easeIn, easeInOut, easeOut, lerp, Rng, smooth } from '../core/math';
@@ -6,6 +7,7 @@ import { CAST_LAYER } from '../render/Pipeline';
 import { U } from '../render/uniforms';
 import { applyLook, between, LOOKS } from '../world/looks';
 import type { Script } from './Game';
+import { Relief } from './relief';
 import { type Prop, Stagecraft, V } from './stagecraft';
 
 /** A working day goes at less than half the speed of getting to it. */
@@ -31,8 +33,59 @@ const airy = (p: Prop) => {
   p.layers.disable(CAST_LAYER);
   return p;
 };
-/** Everything moves at the speed of a hand-drawn film, and this is the last drawing. */
+/** An eye darts about at the speed of a hand-drawn film, and this is the last drawing. */
 const drawn = (t: number) => Math.floor(t * 24) / 24;
+/** Up and down again, once, from `at` on: for an ear that hears something, and for an eyelid. */
+const twitch = (t: number, at: number, long = 0.2) => (t <= at || t >= at + long ? 0 : 0.5 - 0.5 * Math.cos(((t - at) / long) * Math.PI * 2));
+interface Spot {
+  x: number;
+  z: number;
+  way: number;
+}
+/**
+ * One paw on its way: down at these times and up again at those, and as long as it is down it does not move, whatever the rest of the cat is doing.
+ * Where it goes is half way between where `over` has the cat when it comes down and when it goes up, unless there is a spot for it. The last time it stays.
+ */
+function tread(over: (t: number) => Spot, rest: readonly number[], downs: readonly (readonly [number, number?, Spot?])[]) {
+  const prints = downs.map(([a, b, there]) => {
+    if (there) return there;
+    const o = over(b === undefined ? 99 : (a + b) / 2);
+    const [s, c] = [Math.sin(o.way), Math.cos(o.way)];
+    return { x: o.x + s * rest[0]! - c * rest[2]!, z: o.z + c * rest[0]! + s * rest[2]!, way: o.way };
+  });
+  /** How long it takes to get hold of something from nowhere, and to let go of it again. */
+  const [fetch, loose] = [0.14, 0.12];
+  return (t: number, paw: Cat['paws'][number], on: Relief) => {
+    let i = downs.length - 1;
+    while (i >= 0 && t < downs[i]![0]) i--;
+    const here = prints[i];
+    const next = prints[i + 1];
+    const left = downs[i]?.[1] ?? 1e3;
+    if (here && t <= left) {
+      paw.at.set(here.x, on.at(here.x, here.z), here.z);
+      paw.way = here.way;
+      paw.droop = 0;
+      return;
+    }
+    if (!next) return;
+    const down = downs[i + 1]![0];
+    // from nowhere, or off to somewhere else altogether: then it is up to the rest of the cat where its paws are, until the ground comes up
+    const leap = !here || !!downs[i]![2];
+    const from = here ? V(here.x, on.at(here.x, here.z), here.z) : paw.at.clone();
+    if (here && leap) {
+      const k = smooth(left, left + loose, t);
+      from.lerp(paw.at, k);
+      paw.droop *= k;
+    }
+    const u = clamp(leap ? 1 - (down - t) / fetch : (t - left) / (down - left));
+    // it comes straight down at the end
+    const k = smooth(0, leap ? 1 : 0.9, u);
+    const high = leap ? 0 : 0.032 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * Math.pow(u, 0.85)));
+    paw.at.set(lerp(from.x, next.x, k), lerp(from.y, on.at(next.x, next.z), k) + high, lerp(from.z, next.z, k));
+    paw.way = lerp(leap ? paw.way : here.way, next.way, k);
+    paw.droop = leap ? paw.droop * (1 - k) : 0.8 * Math.sin(Math.PI * Math.pow(u, 0.85)) ** 2;
+  };
+}
 /** Once `at` has come, and only once. */
 const cue = (at: number, go: () => void) => {
   let done = false;
@@ -51,6 +104,8 @@ export class Evening extends Stagecraft {
   private playing: Section = 'none';
   private tapped = -9;
   private enough = false;
+  /** What the cat does to her blanket: the same lines every night, but never quite in the same place. */
+  private folds: THREE.BufferGeometry | null = null;
 
   private readonly scenes: Record<string, () => Script> = {
     desk: () => this.desk(), bar: () => this.bar(), summit: () => this.summit(), lens: () => this.lens(), palm: () => this.palm(), tumble: () => this.tumble(), range: () => this.range(),
@@ -66,7 +121,7 @@ export class Evening extends Stagecraft {
   *play(which: number | string): Generator<void, boolean, number> {
     const g = this.g;
     // all this comes after everything else, and on a slow line it may not be here yet: then there is only tomorrow
-    if (!['bed', 'boss', 'face_smile'].every((n) => g.assets.has(n))) return false;
+    if (!g.cat || !['bed', 'boss', 'face_smile'].every((n) => g.assets.has(n))) return false;
     this.over = 0;
     this.playing = 'none';
     this.enough = false;
@@ -652,18 +707,21 @@ export class Evening extends Stagecraft {
   /** Her bed, and her on it, or about to be. `x`: how far along. `alone`: there is no floor either, only the shadow of it. */
   private sleeper(x = 0.05, lying = false, alone = true) {
     const h = this.g.hero;
-    this.prop('bed', 0.4);
+    const bed = this.prop('bed', 0.4);
     if (alone) {
       const dark = airy(this.slab('cube', 0.2, 2.15, 0.95, 0.12, 0));
       dark.scale.y = dark.position.y = 0.002;
     }
-    this.prop('pillow', 0.5).position.set(x + 0.72, BED - 0.005, 0.02);
+    const pillow = this.prop('pillow', 0.5);
+    pillow.position.set(x + 0.72, BED - 0.005, 0.02);
     this.cast('topple', x, 0, 0.3, Math.PI);
     h.wear(false, false);
-    if (!lying) return;
-    h.seek(1);
-    h.snap();
-    h.update(0, V());
+    if (lying) {
+      h.seek(1);
+      h.snap();
+      h.update(0, V());
+    }
+    return [bed, pillow];
   }
 
   /** As far as it goes. */
@@ -687,24 +745,12 @@ export class Evening extends Stagecraft {
     });
   }
 
-  /** A cat, ginger and white. Its legs and its head do not always want the same thing. */
+  /** The cat, fetched and woken up. */
   private puss(parent: THREE.Object3D = this.set) {
-    const root = new THREE.Group();
-    parent.add(root);
-    const body = { a: this.prop('cat_walk_a', 0.5, 0, root), b: this.prop('cat_walk_b', 0.5, 0, root), sit: this.prop('cat_sit', 0.5, 0, root), reach: this.prop('cat_reach', 0.5, 0, root) };
-    const head = this.prop('cat_head', 0.5, 0, root);
-    head.rotation.order = 'YXZ';
-    return {
-      root,
-      head,
-      /** Which way its body points and which way it looks, in radians: 0 is at us, and positive is to the right. */
-      pose(how: keyof typeof body, way: number, yaw: number, pitch = 0, tilt = 0) {
-        for (const [k, m] of Object.entries(body)) m.visible = k === how;
-        root.rotation.y = way + Math.PI / 2;
-        head.position.set(how === 'sit' ? -0.088 : -0.185, how === 'sit' ? 0.3 : 0.262, 0);
-        head.rotation.set(pitch, yaw - root.rotation.y, tilt);
-      },
-    };
+    const cat = this.g.cat!;
+    cat.fresh();
+    parent.add(cat.root);
+    return cat;
   }
 
   /** Somebody wants to know whether she is still alive. */
@@ -713,35 +759,61 @@ export class Evening extends Stagecraft {
     const h = g.hero;
     this.stage('void', 3);
     this.music('home');
-    this.sleeper(-0.62, true);
+    const on = new Relief(this.sleeper(-0.62, true), 0.2, -0.47, 1, 0.45);
     const cat = this.puss();
     const up = g.rig.upright;
     const rose = cue(0.15, () => g.sfx('mew', 0.5));
-    const hopped = cue(0.86, () => g.sfx('jump', 0.25, 1.5));
-    const [x0, z0, x1, z1] = [0.74, -0.28, 0.56, 0.24];
+    const hopped = cue(0.85, () => g.sfx('jump', 0.25, 1.5));
+
+    // from behind the bed on to it, and round to her, all in one go
+    const [x, z, way] = [track([[0.8, 0.8], [1.16, 0.71], [1.94, 0.56]]), track([[0.8, -0.6], [1.16, -0.19], [1.94, 0.19]]), track([[0.8, -0.3], [1.16, -0.45], [1.94, -1.1]])];
+    const over = (t: number): Spot => ({ x: x(t), z: z(t), way: way(t) });
+    // on its hind legs, with its head this far above the edge
+    const rear = (by: number, more: Partial<Pose> = {}): Pose => ({
+      ...STAND, hips: [-0.05, by - 0.255, 0], chest: [0, by - 0.092, 0], slope: [1.4, 1.3], head: [0.03, by, 0],
+      foreL: [0.09, by - 0.13, -0.03, 0.6, 0], foreR: [0.09, by - 0.13, 0.03, 0.6, 0], hindL: [-0.06, by - 0.44, -0.04, 0, 0], hindR: [-0.06, by - 0.44, 0.04, 0, 0], tail: [-1, -0.8, -0.4, 0, 0], ...more,
+    });
+    const walk: Pose = { ...STAND, hips: [-0.104, 0.196, 0], chest: [0.084, 0.192, 0], head: [0.192, 0.247, 0], look: [0.05, 0.12, 0], tail: [1.15, 1.5, 0.5, 0, 0.3] };
+    const body = moves([
+      [0.1, rear(-0.17)], [0.28, rear(-0.07)], [0.48, rear(-0.07, { look: [0.25, 0, 0.06] })], [0.62, rear(0.018, { look: [0.3, 0.05, 0.06] })], [0.7, rear(0.018, { look: [0.3, 0.05, 0.1] })],
+      // down, and up
+      [0.82, rear(-0.035, { look: [0, -0.1, 0], ears: [0.3, 0.3] })],
+      [0.96, { ...STAND, hips: [-0.1, -0.02, 0], chest: [0.05, 0.125, 0], slope: [1, 0.75], head: [0.13, 0.22, 0], look: [0, -0.05, 0], foreL: [0.13, 0.05, -0.028, 0.9, 0], foreR: [0.12, 0.06, 0.028, 1, 0], hindL: [-0.15, -0.2, -0.035, 0.6, 0], hindR: [-0.15, -0.2, 0.035, 0.6, 0], tail: [-0.9, -0.9, -0.6, 0, 0], ears: [0.35, 0.35] }],
+      [1.06, { ...STAND, hips: [-0.112, 0.17, 0], chest: [0.08, 0.23, 0], slope: [0.3, 0], head: [0.18, 0.285, 0], look: [0, 0.12, 0], foreL: [0.2, 0.08, -0.028, 0.5, 0], foreR: [0.185, 0.09, 0.028, 0.6, 0], hindL: [-0.2, 0.02, -0.035, 0.9, 0], hindR: [-0.2, 0.035, 0.035, 0.9, 0], tail: [-0.3, -0.5, -0.5, 0, 0], ears: [0.3, 0.3] }],
+      [1.16, { ...STAND, hips: [-0.1, 0.225, 0], chest: [0.084, 0.172, 0], slope: [-0.3, -0.25], head: [0.185, 0.217, 0], look: [0, 0.2, 0], hindL: [-0.12, 0.07, -0.035, 0.6, 0], hindR: [-0.12, 0.08, 0.035, 0.6, 0], tail: [0.5, 0.1, -0.3, 0, 0], ears: [0.15, 0.15] }],
+      [1.28, { ...walk, hips: [-0.075, 0.19, 0], chest: [0.08, 0.168, 0], slope: [-0.12, 0], head: [0.175, 0.213, 0], tail: [1, 0.8, 0.1, 0, 0.1] }],
+      [1.46, walk], [1.76, walk],
+      // and there it has to have a closer look
+      [2.04, { ...walk, hips: [-0.1, 0.198, 0], chest: [0.1, 0.176, 0], slope: [0, -0.1], head: [0.222, 0.196, 0], look: [0.05, 0.3, 0.12], tail: [1.2, 1.5, 0.3, 0.1, 0.5], ears: [-0.1, -0.1] }],
+    ]);
+    const edge = { x: 0.76, z: -0.445, way: -0.3 };
+    const steps = [
+      tread(over, walk.foreL, [[0.58, 0.82, { ...edge, x: edge.x + 0.034 }], [1.13, 1.33], [1.52, 1.69], [1.88]]),
+      tread(over, walk.foreR, [[0.64, 0.83, { ...edge, x: edge.x - 0.034 }], [1.16, 1.5], [1.69]]),
+      tread(over, walk.hindL, [[1.25, 1.43], [1.62, 1.79], [1.98]]),
+      tread(over, walk.hindR, [[1.27, 1.6], [1.79]]),
+    ];
+    // her, but not so much that we only get to see the back of its head
+    const look = V(0.02, 0.6, 0.4);
+    const at = V();
     yield* this.shot(2.5, [23.35, 23.5], [0, 0], (t, dt) => {
-      const q = drawn(t);
       rose(t);
       hopped(t);
-      // two ears, then two eyes
-      const peek = 0.14 * easeOut(clamp((q - 0.12) / 0.16), 2) + 0.1 * easeOut(clamp((q - 0.5) / 0.12), 2);
-      const hop = clamp((q - 0.86) / 0.26);
-      const walk = clamp((q - 1.16) / 0.6);
-      if (hop < 1) {
-        cat.pose('sit', -0.5, -0.5, 0.05);
-        cat.root.position.set(x0, lerp(BED - 0.5 + peek, BED, hop) + Math.sin(hop * Math.PI) * 0.1, lerp(-0.62, z0, hop));
-      } else if (walk < 1) {
-        const step = Math.floor((q - 1.16) / 0.13) % 2;
-        cat.pose(step ? 'a' : 'b', Math.atan2(x1 - x0, z1 - z0), -0.75, 0.1);
-        cat.root.position.set(lerp(x0, x1, walk), BED + 0.006 * step, lerp(z0, z1, walk));
-      } else {
-        cat.pose('b', -1.2, -1.15, 0.3);
-        cat.root.position.set(x1, BED, z1);
-      }
+      const p = body(t);
+      // it says good evening with its tail, and one ear hears everything
+      const sway = Math.sin(t * 5.2) * smooth(1.1, 1.5, t);
+      p.tail = [p.tail[0]!, p.tail[1]! + 0.05 * sway, p.tail[2]! + 0.16 * sway, p.tail[3]! + 0.16 * sway, p.tail[4]! + 0.3 * Math.sin(t * 5.2 - 0.9) * smooth(1.1, 1.5, t)];
+      p.ears = [p.ears[0]! + 0.5 * twitch(t, 0.36), p.ears[1]! + 0.4 * twitch(t, 0.44)];
+      p.lids = [twitch(t, 0.72, 0.16)];
+      cat.take(p, at.set(x(t), BED, z(t)), way(t));
+      steps.forEach((s, i) => s(t, cat.paws[i]!, on));
+      cat.watch(look, 0.75 * smooth(1.25, 1.7, t), p.look[2]!);
+      cat.breath = Math.sin(t * 9) * 0.6;
+      cat.settle();
       h.update(dt, V());
       const e = easeInOut(clamp((t - 0.7) / 1.2));
-      const d = g.rig.back(28, lerp(up ? 1.15 : 1.9, up ? 1.0 : 1.6, e), lerp(1.05, 0.92, e));
-      this.cam(dt, 0.22, 1.02, d, lerp(0.28, 0.2, e), 0.68, 0, 28, 0, 0.1);
+      const d = g.rig.back(28, lerp(up ? 1.15 : 1.9, up ? 1.06 : 1.6, e), lerp(1.05, 0.92, e));
+      this.cam(dt, up ? 0.26 : 0.22, 1.02, d, lerp(0.28, up ? 0.26 : 0.2, e), 0.68, 0, 28, 0, 0.1);
     });
   }
 
@@ -768,8 +840,6 @@ export class Evening extends Stagecraft {
     pillow.position.set(0.09, -0.2, 0.035);
     pillow.scale.set(1.3, 1.15, 1);
     const cat = this.puss(level);
-    const arm = this.prop('cat_arm', 0.5, 0, level);
-    const LEFT = V(-1, 0, 0);
     const beat = SLOW / 2;
     const starts = beat;
     const over = starts + beat * 3;
@@ -787,53 +857,64 @@ export class Evening extends Stagecraft {
       return d;
     };
     const close = over + 0.42;
-    let near = false;
+    // how far the paw is from her cheek, 0..1, and how far it goes into it. It thinks about it, and then there is no stopping it
+    const pat = [0, 1, 2].map((n) => starts + n * beat);
+    const off = track([[0, 0.9], [0.1, 1], [0.24, 0.72], [0.3, 0.74], ...pat.flatMap((at, n): [number, number][] => [[at, 0], ...(n < 2 ? [[at + 0.17, 0], [at + 0.3, 0.6]] as [number, number][] : [])])]);
+    const press = track([[0, 0], ...pat.flatMap((at, n): [number, number][] => [[at - 0.01, 0], [at + 0.1, 1], [at + 0.16, 0.95], [at + (n < 2 ? 0.25 : 0.36), n < 2 ? 0 : 0.34]])]);
+    const stand = V(0.345, -0.215, 0.13);
+    const facing = -Math.PI / 2 + 0.25;
+    const glad = (t: number) => smooth(over, over + 0.3, t);
+    const shoulder = V();
+    const reach = V();
     yield* this.shot(3.75, [23.5, 23.85], [0, 0], (t, dt) => {
-      const q = drawn(t);
       h.update(dt, V());
-      // it thinks about it, and then there is no stopping it
-      const since = q - starts;
-      const n = Math.floor(since / beat);
-      const w = since / beat - n;
-      const smile = since >= beat * 3;
-      const press = since < 0 ? 0 : smile ? 0.34 : Math.max(n ? 0.2 : 0, smooth(0, 0.22, w) * (1 - smooth(0.5, 0.92, w)));
-      if (since > 0 && !smile && n >= pats) {
-        pats = n + 1;
-        g.sfx('pad', 0.9, 1 + n * 0.08);
-      }
+      const smile = t >= over;
+      if (pats < 3 && t >= pat[pats]!) g.sfx('pad', 0.9, 1 + pats++ * 0.08);
       purr(t);
       const warm = smooth(over - 0.1, over + 0.6, t);
       applyLook(between(LOOKS.void, LOOKS.home, 0.6 * warm));
       if (t > close) {
         // over its shoulder, or at least over its ears
         h.face('smile');
-        arm.visible = false;
         const a = t - close;
         const [fx, fy] = [0.008, up ? -0.02 : 0.008];
         const d = from(dt, fx, fy, (up ? 0.19 : 0.34) - a * 0.01, 0.2 - a * 0.006);
         // half way to the camera and half the size, which looks the same and keeps it clear of the pillow. (Upright there is more of that)
         const part = up ? 0.25 : 0.5;
-        cat.root.scale.setScalar(part * (up ? 0.8 : 0.75));
-        cat.pose('sit', Math.PI + 0.3, -2.6, -0.15, q > close + 0.3 ? 0.16 : 0.02);
-        const at = cat.head.position.clone().multiplyScalar(cat.root.scale.x).applyEuler(cat.root.rotation);
-        cat.root.position.set(lerp(fx, up ? 0.048 : 0.1265, part), lerp(fy, up ? -0.15 : -0.105, part), d * (1 - part)).sub(at);
-        if (!near) cat.root.traverse((o) => o.layers.disable(CAST_LAYER));
-        near = true;
+        const size = part * (up ? 0.8 : 0.75);
+        const tilt = 0.02 + 0.15 * smooth(0.2, 0.55, a) - 0.05 * smooth(0.7, 1, a);
+        cat.shade(false);
+        cat.take({ ...SIT, look: [Math.PI + 0.3 + 2.6, -0.15, tilt], ears: [0.7 * twitch(a, 0.12), 0.8 * twitch(a, 0.62)] }, V(), Math.PI + 0.3).settle();
+        cat.root.scale.setScalar(size);
+        cat.root.position.set(lerp(fx, up ? 0.048 : 0.1265, part), lerp(fy, up ? -0.15 : -0.105, part) + 0.0006 * Math.sin(t * 9), d * (1 - part)).addScaledVector(cat.head, -size);
         return;
       }
       // it is her other cheek: the one next to the cat
-      h.face(smile ? 'smile' : 'press', press, -1);
-      level.worldToLocal(h.onFace(-0.044, 1.446, 0.078 - 0.017 * press, cheek));
-      const lift = since < 0 ? 1 : smile ? 0 : 1 - Math.min(1, press * 1.6);
-      const to = cheek.clone().add(V(0.02 + 0.05 * lift, 0.035 * lift - 0.004, 0.014 + 0.02 * lift));
-      cat.pose('reach', -Math.PI / 2 + 0.25, -1.0 + (smile ? 0.25 : 0), 0.28 + 0.06 * press, smile ? 0.1 : 0);
-      cat.root.position.set(0.37, -0.215, 0.13);
-      const shoulder = V(0.262, -0.04, 0.165);
-      const way = to.sub(shoulder);
-      const long = way.length();
-      arm.quaternion.setFromUnitVectors(LEFT, way.normalize());
-      arm.scale.set(long / 0.205, 1.0, 1.0);
-      arm.position.copy(shoulder);
+      const [far, deep] = [off(t), press(t)];
+      h.face(smile ? 'smile' : 'press', deep, -1);
+      level.worldToLocal(h.onFace(-0.044, 1.446, 0.078 - 0.017 * deep, cheek));
+      // all of it leans into it, and then it has a look what that has done
+      const lean = 1 - far;
+      const nod = Math.sin(t * 2.1) * 0.5;
+      cat.take({
+        ...STAND, hips: [-0.1, 0.192, 0], chest: [0.078 + 0.012 * lean, 0.196 - 0.005 * lean, 0], slope: [0, 0.05], roll: [0, 0.08 * lean],
+        head: [0.146 + 0.008 * lean, 0.268 - 0.007 * deep + 0.002 * nod, 0], look: [-0.32 - 0.25 * glad(t), 0.26 + 0.08 * deep, 0.04 * nod - 0.05 * lean + 0.13 * glad(t)],
+        tail: [0.9, 1.3, 0.6, 0.2 * Math.sin(t * 4), 0.3 * Math.sin(t * 4 - 0.9)], ears: [0.5 * twitch(t, 0.16) - 0.12 * deep, 0.45 * twitch(t, pat[1]! + 0.2) - 0.12 * deep],
+        lids: [Math.max(twitch(t, pat[1]! - 0.2, 0.16), 0.9 * glad(t))],
+      }, stand, facing);
+      cat.breath = Math.sin(t * 9);
+      // the tips of its toes are what touches her. Before that they hang from the wrist
+      const paw = cat.paws[0]!;
+      shoulder.copy(cat.paws[1]!.at).add(V(0, 0.16, 0.06));
+      const to = reach.copy(cheek).add(V(0.052 * far, 0.03 * far - 0.004, 0.02 + 0.016 * far));
+      const way = V().copy(to).sub(shoulder).normalize();
+      paw.way = Math.atan2(way.x, way.z);
+      paw.droop = -Math.asin(way.y) * lean + 1.05 * far - 0.12 * deep;
+      paw.heel = lerp(1, 0.15, smooth(0, 0.8, far));
+      const toes = V(Math.sin(paw.way) * Math.cos(paw.droop), -Math.sin(paw.droop), Math.cos(paw.way) * Math.cos(paw.droop));
+      paw.at.copy(to).addScaledVector(toes, -0.027);
+      paw.at.y -= 0.0145 * Math.cos(paw.droop);
+      cat.settle();
       from(dt, up ? 0.075 : 0.085, 0.02, (up ? 0.42 : 0.6) - t * 0.01, 0.345 - t * 0.006);
     });
   }
@@ -848,10 +929,28 @@ export class Evening extends Stagecraft {
     walls.position.set(-0.25, 0, -0.56);
     const table = airy(this.prop('bedside', 0.5, 0.96));
     table.position.set(-1.5, 0, -0.3);
-    this.sleeper(0.05, true, false);
+    const on = new Relief([...this.sleeper(0.05, true, false), h.mesh], -0.4, -0.25, 0.7, 0.45);
     h.face('smile');
     const cat = this.puss();
-    cat.root.position.set(0.16, BED + 0.33, 0.02);
+    cat.floor = (x, z) => on.at(x, z);
+    // on top of her, which is where it is warm: as heavy as it can make itself, and along the top of her side
+    const [facing, at] = [1.2, V(0.05, 0, 0.09)];
+    const along = (by: number) => on.at(at.x + Math.sin(facing) * by, at.z + Math.cos(facing) * by);
+    at.y = (along(-0.01) + along(0.075) + along(0.155)) / 3 - 0.006;
+    // its tail over her hip, and only the end of that is still awake
+    const tail = [-0.25, -0.75, 0.3, 0.8, 1.3];
+    // where it has its hind feet they stay, and the rest of it comes down in front of them
+    const low: Pose = { ...ahead(LIE, 0.075), hindL: SIT.hindL, hindR: SIT.hindR, tail };
+    const body = moves([
+      [0.1, { ...SIT, look: [1.05, 0.06, 0], tail }],
+      // the light is somebody's idea of a joke
+      [0.42, { ...SIT, head: [0.088, 0.268, 0], look: [0.95, 0.16, 0.06], lids: [0.75], ears: [0.3, 0.3], tail }],
+      [0.62, { ...SIT, head: [0.094, 0.268, 0], look: [0.6, 0.2, 0.04], lids: [0.2], tail }],
+      [0.9, { ...mix(SIT, low, 0.55), look: [0.35, 0.25, 0], roll: [0.1, 0], tail }],
+      [1.14, { ...low, hips: [-0.017, 0.05, 0], chest: [0.151, 0.056, 0], head: [0.231, 0.128, 0], look: [0.3, 0.25, 0], roll: [-0.05, 0] }],
+      [1.32, { ...low, head: [0.233, 0.138, 0], look: [0.35, 0.12, 0.05], lids: [0] }],
+      [1.6, { ...low, head: [0.233, 0.132, 0], look: [0.4, 0.2, 0.12], lids: [0.9] }],
+    ]);
     // as far as one lamp goes
     const ring = unseen(this.prop('mask_round'));
     ring.scale.setScalar(1.62);
@@ -866,8 +965,18 @@ export class Evening extends Stagecraft {
       ring.visible = k > 0.35;
       walls.material.uniforms.uInst!.value.z = 0.96 * (1 - smooth(0, 0.7, k));
       table.material.uniforms.uInst!.value.z = 0;
-      cat.pose('sit', 0.5, 0.35 + 0.3 * Math.sin(t * 1.3), 0.15);
       h.update(dt, V());
+      const p = body(t);
+      p.tail = [p.tail[0]!, p.tail[1]! + 0.06 * Math.sin(t * 4), p.tail[2]! + 0.55 * Math.sin(t * 4 - 0.8), p.tail[3]!, p.tail[4]! + 0.3 * Math.sin(t * 4 - 1.6)];
+      p.ears = [p.ears[0]! + 0.5 * twitch(t, 1.2), p.ears[1]! + 0.4 * twitch(t, 0.7)];
+      // one paw after the other, and each of them on whatever there is of her just there
+      const gone = [smooth(0.6, 0.82, t), smooth(0.76, 0.98, t)];
+      p.foreL = SIT.foreL.map((v, i) => lerp(v, low.foreL[i]!, gone[0]!));
+      p.foreR = SIT.foreR.map((v, i) => lerp(v, low.foreR[i]!, gone[1]!));
+      cat.take(p, at, facing);
+      cat.paws.forEach((f, i) => (f.at.y = on.at(f.at.x, f.at.z) + 0.024 * Math.sin(Math.PI * (gone[i] ?? 0))));
+      cat.breath = Math.sin(t * 5);
+      cat.settle();
       const e = easeInOut(clamp(t / 1.6));
       const up = g.rig.upright;
       const d = g.rig.back(36, lerp(up ? 2.7 : 5.5, up ? 2.5 : 4.6, e), lerp(3.2, 2.9, e));
@@ -882,35 +991,62 @@ export class Evening extends Stagecraft {
     const h = g.hero;
     this.stage('home', 2.2);
     this.music('home', 32);
-    for (const n of ['sleep_sheet', 'sleep_hair']) this.prop(n, 0.5);
+    const bed = this.prop('sleep_sheet', 0.5);
+    this.prop('sleep_hair', 0.5);
     const pillow = this.prop('sleep_pillow', 0.5);
     pillow.scale.set(1.16, 1.1, 1);
     pillow.position.y = -0.15;
-    this.prop('sleep_blanket', 0.5).position.set(0, -0.075, 0.2);
+    const blanket = this.prop('sleep_blanket', 0.5);
+    blanket.position.set(0, -0.075, 0.2);
     this.cast('weary', 0, 0, 0, Math.PI);
     h.wear(false, false);
     h.hat(Infinity);
     h.face('sleep');
-    const cat = this.prop('cat_curl', 0.5);
-    const up = g.rig.upright;
-    // on a tall page it lies on her, on a wide one beside her, and on a square one it has to be a bit of both
-    const k = clamp((g.rig.aspect - 0.62) / 0.4);
-    cat.position.set(up ? lerp(0.12, 0.2, k) : 0.315, up ? lerp(1.2, 1.3, k) : 1.3, up ? lerp(0.27, 0.12, k) : 0.07);
-    const size = up ? lerp(0.82, 0.9, k) : 1.1;
+    // flat on her back: her head is where the pillow has it
     const m = V();
-    const beats = 3;
-    const off = 1.1;
-    const click = cue(off, () => g.sfx('flick', 1, 0.8));
-    yield* this.shot(beats, [0, 0], [0, 0], (t, dt) => {
+    const rest = (dt: number) => {
       h.update(dt, V());
-      // flat on her back: her head is where the pillow has it
       h.head.parent!.quaternion.identity();
       h.head.rotation.set(0, 0, 0.05);
       h.root.updateMatrixWorld(true);
       h.head.getWorldPosition(m);
       h.root.position.x -= m.x;
       h.root.updateMatrixWorld(true);
-      cat.scale.setScalar(size + 0.012 * Math.sin(t * 3.4));
+    };
+    rest(0);
+    const cat = this.puss();
+    cat.asleep(true);
+    const up = g.rig.upright;
+    // on a tall page it lies on her, and on a wide one on her pillow. The closer to square the page is, the less there is of her
+    const k = clamp((g.rig.aspect - 0.62) / 0.4);
+    const size = up ? 0.82 : 0.92;
+    const [x0, y0] = [up ? lerp(0.06, 0.08, k) : 0.325, up ? lerp(1.2, 1.25, k) : 1.43];
+    // with all its weight on whatever comes up highest under it, and the rest of it makes itself comfortable
+    const box = [x0 - 0.35, y0 - 0.35, x0 + 0.35, y0 + 0.35] as const;
+    const on = new Relief([bed, pillow, blanket, h.mesh], ...box, 0.01, true);
+    const under = Math.max(...[[0, 0], [-0.06, 0], [0.06, 0], [0, -0.06], [0, 0.06]].map(([x, y]) => on.at(x0 + x! * size, y0 + y! * size)));
+    cat.root.position.set(x0, y0, under - BASE * size - 0.01);
+    cat.root.scale.setScalar(size);
+    cat.melt((x, y) => on.at(x, y));
+    // what it lies on takes note of it. (Her pillow has enough to do with her)
+    if (up) {
+      const crease = this.prop('sleep_crease', 0.5);
+      const cloth = new Relief([bed, pillow, blanket], ...box, 0.01, true);
+      const lines = crease.geometry.attributes.position!;
+      crease.geometry = this.folds ??= crease.geometry.clone();
+      const laid = this.folds.attributes.position!;
+      for (let i = 0; i < lines.count; i++) {
+        const [x, y] = [x0 + lines.getX(i) * size, y0 + lines.getY(i) * size];
+        laid.setXYZ(i, x, y, cloth.at(x, y) + 0.006);
+      }
+      laid.needsUpdate = true;
+    }
+    const beats = 3;
+    const off = 1.1;
+    const click = cue(off, () => g.sfx('flick', 1, 0.8));
+    yield* this.shot(beats, [0, 0], [0, 0], (t, dt) => {
+      rest(dt);
+      cat.dream(Math.sin(t * 3.4), twitch(t, 0.5), Math.sin(t * 1.7) * 0.5);
       click(t);
       applyLook(between(LOOKS.home, LOOKS.asleep, smooth(off, off + 0.1, t)));
       // nobody is counting until the light is out, and then the night is over in no time

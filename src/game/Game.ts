@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Bike } from '../actors/Bike';
+import type { Cat } from '../actors/Cat';
 import { type ClipName, Hero } from '../actors/Hero';
 import { BEAT } from '../audio/score';
 import type { Sfx, Sound } from '../audio/Sound';
@@ -105,6 +106,8 @@ export class Game {
   days: DayRecord[] = [];
   /** How many evenings she has had: the first of them is told from beginning to end. */
   evenings = recall(EVENINGS_KEY, { seen: 0 }).seen;
+  /** Who is waiting for her at home. Comes later than everybody else. */
+  cat: Cat | null = null;
   private prefs = recall(PREFS_KEY, { mute: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
   zone: Zone = ZONES.street;
   level: Level = { length: 1, obstacles: [], pickups: [], path: [] };
