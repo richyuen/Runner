@@ -1,7 +1,8 @@
 import { clamp, lerp, type Rng } from '../core/math';
 import type { Placed, Stage } from '../world/Stage';
+import { cars } from '../world/traffic';
 import { ease, gap as between, tight } from './days';
-import { KINDS, type Kind, type KindName, type Way } from './kinds';
+import { CREEP, KINDS, type Kind, type KindName, ROOF, type Way } from './kinds';
 import { airTimeAt, type Player } from './Player';
 
 export interface Obstacle {
@@ -64,6 +65,8 @@ export interface LevelSpec {
   pack?: boolean;
   /** How much more often than elsewhere there is something to leap over in her own lane, 0..1 */
   leaps?: number;
+  /** From here on there are only cars wherever she has no business being, and nothing to run on. */
+  low?: number;
 }
 
 export interface Level {
@@ -267,7 +270,74 @@ export function buildLevel(spec: LevelSpec, stage: Pick<Stage, 'place'>, rng: Rn
         for (let s = shut ? a.s + 2 : lerp(a.s, b.s, 0.5); s < b.s - 2; s += rng.range(1.5, 2.3) * (1 + easy)) if (!mine.some((o) => (o.kind.move ? s > a.s - 2 && o.s0 > a.s - 6 && o.s0 < b.s + 14 : Math.abs(o.s - s) < o.kind.l + 0.9))) put(rng.chance(0.5) ? 'crowd2' : 'crowd3', s, l);
       }
     }
+  if (spec.low !== undefined) for (const lane of [0, 1, 2]) for (const [from, to] of idle(path, lane, spec.low)) sink(obstacles, lane, from, to, xOf(lane), stage as Stage, rng);
   obstacles.sort((a, b) => a.s - b.s);
   pickups.sort((a, b) => a.s - b.s);
   return { length, obstacles, pickups, path };
+}
+
+/** From where to where the way through never comes near a lane: from the last thing that made her leave it to the one before the next that sends her back. */
+function idle(path: readonly Step[], lane: number, start: number) {
+  const out: [number, number][] = [];
+  let from: number | null = path[0]?.lane === lane ? null : start;
+  path.forEach((a, i) => {
+    const b = path[i + 1];
+    if (b && a.lane !== lane && b.lane !== lane) from ??= a.s;
+    else if (from !== null) {
+      out.push([from, a.s]);
+      from = null;
+    }
+  });
+  return out;
+}
+
+/** The fewest cars that are worth looking down at, and the most before something big has to stand among them again. */
+const FEW = 10.9;
+const MANY = 38;
+/** How much street the big one gets. */
+const BIG = [6.4, 11.8] as const;
+
+/** Takes away the roofs in one lane from here to there, and whatever stood on them. Where people are crossing the street it leaves room for them. */
+function sink(obstacles: Obstacle[], lane: number, from: number, to: number, x: number, stage: Stage, rng: Rng) {
+  const near = (o: Obstacle) => o.s - o.kind.l;
+  const far = (o: Obstacle) => o.s + o.kind.l;
+  const mine = obstacles.filter((o) => o.lane === lane && !o.kind.span);
+  const crossings = new Set(mine.filter((o) => o.name === 'r_gap' && obstacles.filter((q) => q.name === 'r_gap' && Math.abs(q.s - o.s) < 0.1).length === 3));
+  const holes = mine.filter((o) => o.kind.deep);
+  let a = from - 0.6;
+  let b = to - 1.5;
+  // a hole that there is already, somewhere along here, becomes part of it
+  for (const o of holes) if (!crossings.has(o) && near(o) > a - 1.5 && near(o) < to + 0.5) b = Math.max(b, far(o));
+  const all = b;
+  // and between it and the one before or after it there has to be room for something to stand
+  for (const o of holes) {
+    if (far(o) < a + 1) a = Math.max(a, far(o) + SHORTEST);
+    if (near(o) > all) b = Math.min(b, near(o) - SHORTEST);
+  }
+  const parts: [number, number][] = [];
+  let at = a;
+  const cuts = [...crossings].filter((o) => far(o) > a && near(o) < b).sort((p, q) => p.s - q.s);
+  for (const o of [...cuts, null]) {
+    const end = o ? near(o) : b;
+    while (end - at > FEW) {
+      const left = end - at;
+      const long = left > MANY ? Math.min(rng.range(0.45, 1) * MANY, left - BIG[0]) : left;
+      parts.push([at, at + long]);
+      at += long + rng.range(...BIG);
+    }
+    if (o) at = far(o);
+  }
+  if (!parts.length) return;
+  // what is left standing among them had better have nothing on it that would not fit
+  for (const o of mine) {
+    if (crossings.has(o) || far(o) < a - 0.2 || near(o) > all + 0.2) continue;
+    for (const c of o.props) c.hidden = true;
+    obstacles.splice(obstacles.indexOf(o), 1);
+  }
+  for (const [p, q] of parts) {
+    const s = (p + q) / 2;
+    const props = cars(stage, p, q, x, -ROOF, rng, { room: CREEP });
+    for (const c of props) c.inst[3] = 1;
+    obstacles.push({ kind: { ...KINDS.r_hole, l: (q - p) / 2 }, name: 'r_hole', s, s0: s, x, y: 0, lane, props, awake: true, wakeAt: -1, hit: false, passed: false, touch: 0 });
+  }
 }

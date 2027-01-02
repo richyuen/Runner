@@ -1,5 +1,6 @@
 import type { Rng } from '../core/math';
 import type { Placed, Stage } from '../world/Stage';
+import { cars } from '../world/traffic';
 
 /** How you get past it. `bounce` can be dodged like a block, or jumped on; `ride` has to be got up on and run along. */
 export type Way = 'jump' | 'slide' | 'block' | 'bounce' | 'ride';
@@ -51,6 +52,8 @@ const level = (l: number, y: number) => [[-l, y], [l, y]] as const;
 
 /** How far down the street is from the roofs of everything that is stuck in it. */
 export const ROOF = 3.02;
+/** How far somebody down there can still move up. */
+export const CREEP = 0.7;
 /** What the traffic lights hang from, and the washing, and how far up that is. */
 const WIRE = 3.5;
 const LINE = 2.46;
@@ -178,11 +181,11 @@ export const KINDS = {
   r_goods: { way: 'block', w: 0.95, l: 0.6, y0: 0, y1: 2.3, weight: 3, on: 'lorry', put: simple('r_goods', { turn: 0.05 }) },
   r_water: { way: 'block', w: 0.98, l: 0.62, y0: 0, y1: 2.2, weight: 3, on: 'lorry', put: simple('r_water') },
   r_folk: { way: 'block', w: 0.62, l: 0.62, y0: 0, y1: 2, weight: 3, on: 'bus', put: huddle(3, 0.36) },
-  r_car: { way: 'bounce', w: 0.9, l: 2.15, y0: 0, y1: 1.42, weight: 3, on: 'deck', put: (st, s, x, rng) => [st.place(rng.chance(0.5) ? 'taxi' : 'sedan', s, x)] },
+  r_car: { way: 'bounce', w: 0.9, l: 2.15, y0: 0, y1: 1.42, weight: 3, on: 'deck', put: (st, s, x, rng) => [st.place(rng.chance(0.5) ? 'r_taxi' : 'r_saloon', s, x, { inst: [rng.next() * 0.99, 0, 0, 0] })] },
   /** Nobody who is no higher than a car can be run across. But they do give, if she lands on them. */
   r_hole: {
-    way: 'block', w: 1.15, l: 4.9, y0: 0, y1: 0.3, weight: 5, deep: ROOF - 1.42,
-    put: (st, s, x, rng) => [-2.45, 2.45].map((at) => st.place(rng.pick(['taxi', 'sedan', 'taxi']), s + at, x, { y: -ROOF, ry: rng.range(-0.04, 0.04) })),
+    way: 'block', w: 1.15, l: 5.45, y0: 0, y1: 0.3, weight: 5, deep: ROOF - 1.45,
+    put: (st, s, x, rng) => cars(st, s - 5.45, s + 5.45, x, -ROOF, rng, { room: CREEP }),
   },
 } satisfies Record<string, Kind>;
 

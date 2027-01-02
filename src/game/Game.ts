@@ -557,7 +557,10 @@ export class Game {
       if (this.rush <= 0) this.inv = Math.max(this.inv, 0.5);
       if (Math.random() < dt * 40) this.bits.spark(p.x, this.hop + z.ground(p.s) + 0.9, -p.s + 0.3, 1, p.speed * 0.4, 1.2);
     }
+    const { sunk } = p;
     p.update(dt, this.rush > 0 ? 1.32 : 1);
+    // back up before she had to be: nobody looks after her any longer than that
+    if (sunk && !p.sunk) this.inv = Math.min(this.inv, 0.6);
     this.recoil(real);
     this.dist += p.s - p.prevS;
     const mult = this.mult;
@@ -675,11 +678,15 @@ export class Game {
     if (!leapt && o.touch < 0.05) return;
     const { deep } = o.kind;
     const soft = deep! < ROOF;
-    const to = verge(o);
+    // as far as it goes, if there is nothing between this one and the next
+    const all = [o];
+    for (const q of this.level.obstacles) if (q.kind.deep && q.lane === o.lane && q.s > o.s && q.s - q.kind.l < verge(all.at(-1)!) + 0.6) all.push(q);
+    const to = verge(all.at(-1)!);
     const near = to - p.s < 1.1;
-    p.fall(to + 0.02, deep!);
-    o.hit = true;
-    const safe = this.rush > 0 || this.inv > 0;
+    p.fall(to + 0.02, all.length > 1 ? Math.min(...all.map((q) => q.kind.deep!)) : deep!, all.flatMap((q) => q.props.map((c) => c.s)));
+    for (const q of all) q.hit = true;
+    // and where there is nothing to look out for yet, she may as well find out what happens
+    const safe = this.rush > 0 || this.inv > 0 || p.s < this.level.path[0]!.s - 6;
     // whatever stands right behind it, she cannot have seen that coming
     this.inv = Math.max(this.inv, (to - p.s) / Math.max(6, p.speed) + 0.4);
     if (safe) return;
@@ -690,7 +697,8 @@ export class Game {
     this.learned[soft ? 'side' : 'jump'] = 0;
     this.sore = true;
     p.trip(soft ? 0.3 : 0.42);
-    const lost = cost(soft ? 'crash' : 'trip', this.day);
+    // off the top of a car it is only the long way round
+    const lost = cost(soft ? 'bump' : 'trip', this.day);
     this.inv += 0.5;
     this.left -= lost;
     this.hud.pop(`−${lost.toFixed(1)}`, 'bad');
@@ -734,7 +742,8 @@ export class Game {
     const speed = Math.max(8, p.speed);
     const since = (o.kind.l * 2 + 0.4) / speed;
     if (o.kind.way === 'block' || o.kind.way === 'bounce') {
-      if (o.kind.deep && mine && !p.bounced) this.style('Long jump', 80);
+      // all the way from one end to the other, and not only past the last of it
+      if (o.kind.deep && mine && !p.bounced && p.sinceLane > since) this.style('Long jump', 80);
       else if (o.lane === p.fromLane && p.lane !== o.lane && p.sinceLane - since < 0.17) this.style('Close', 60, true);
       else if ((o.kind.move ?? 0) > 5 && Math.abs(o.x - p.x) < o.kind.w + 1.6) this.style('Close', 60, true);
     } else if (mine) {

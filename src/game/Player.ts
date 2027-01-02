@@ -22,6 +22,10 @@ const COYOTE = 0.1;
 const ROOM = 3.2;
 /** How far above where she fell from she comes up again, off something that gives. */
 const SPRING = 0.95;
+/** And how far when there is another one to come down on first. */
+const HOP = 0.55;
+/** Seconds from one of them to the next. */
+const BOUND = 0.56;
 
 /** The way down between two roofs and up again on the far side, by how far along it she is. */
 interface Plunge {
@@ -35,6 +39,9 @@ interface Plunge {
   deep: number;
   /** How far up from the bottom she is thrown, or nothing if she has to climb. */
   spring: number;
+  /** What there is to come down on, and which of it she is on her way to, if she is not on her way out. */
+  on: readonly number[];
+  next: number | null;
 }
 
 /** What there is to run along the top of, and what hangs over it. Heights are metres above the ground. */
@@ -87,6 +94,8 @@ export class Player {
   private plunge: Plunge | null = null;
   private want: 'up' | 'down' | null = null;
   private wantT = 0;
+  /** Which way she means to go as soon as she is high enough. */
+  private aside = 0;
 
   onJump: (big: boolean) => void = () => {};
   onLand: (hard: number) => void = () => {};
@@ -139,7 +148,11 @@ export class Player {
   }
 
   move(dir: number) {
-    if (this.terrain || (this.plunge && this.y < 0.1)) return;
+    if (this.terrain) return;
+    if (this.plunge && this.y < 0.1) {
+      this.aside = dir;
+      return;
+    }
     const to = clamp(this.lane + dir, 0, 2);
     if (to === this.lane) return;
     this.fromLane = this.lane;
@@ -193,16 +206,18 @@ export class Player {
   /**
    * Nothing under her feet. Down she goes, and up again on the other side, at `to`: off the top of whatever is standing
    * `deep` metres down, or if there is no room for that, by her hands. It goes by where she is and not by the time, so that
-   * however slow she has become, it gets her there.
+   * however slow she has become, it gets her there. If it is a long way, she goes from one of them to the next, `on` being
+   * where they are.
    */
-  fall(to: number, deep: number) {
+  fall(to: number, deep: number, on: readonly number[] = []) {
     const far = Math.max(0.6, to - this.s);
     const g = (8 * this.jumpH) / (this.airTime * this.airTime);
     const spring = deep < 2 && far > ROOM;
     const down = spring ? deep : Math.min(1.05, 0.2 + far * 0.24);
     const time = (Math.sqrt(Math.max(0, this.vy * this.vy + 2 * g * (down + this.y))) + this.vy) / g;
     const low = spring ? clamp(this.speed * time, 0.9, far * 0.45) : far * 0.62;
-    this.plunge = { from: this.s, low: this.s + low, to: this.s + far, y: this.y, steep: clamp(-this.vy / 12) * 0.7, deep: down, spring: spring ? down + SPRING : 0 };
+    this.plunge = { from: this.s, low: this.s + low, to: this.s + far, y: this.y, steep: clamp(-this.vy / 12) * 0.7, deep: down, spring: spring ? down + SPRING : 0, on, next: null };
+    this.aside = 0;
     this.grounded = this.bounced = false;
     this.fell = true;
     this.sliding = this.airT = this.edge = 0;
@@ -302,29 +317,44 @@ export class Player {
     }
   }
 
+  /** The one that she gets to from here in a single bound, unless that gets her all the way across. */
+  private onto(q: Plunge) {
+    const bound = Math.max(4.4, this.speed * BOUND);
+    if (q.to - this.s < bound * 1.45) return null;
+    const near = q.on.filter((s) => s > this.s + bound * 0.6 && s < q.to - bound * 0.5);
+    return near.length ? near.reduce((a, b) => (Math.abs(b - this.s - bound) < Math.abs(a - this.s - bound) ? b : a)) : null;
+  }
+
   private sink(q: Plunge, dt: number) {
     const was = this.y;
-    const before = this.sunk;
     const { s } = this;
+    if (q.next !== null && s >= q.next) q.low = q.next;
     if (s < q.low) {
       const k = (s - q.from) / (q.low - q.from);
       this.y = lerp(q.y, -q.deep, k * q.steep + k * k * (1 - q.steep));
     } else {
-      const k = clamp((s - q.low) / (q.to - q.low));
-      // thrown, it is as if she had jumped; otherwise it is a matter of getting an elbow over the edge
-      const a = 2 * (q.spring + Math.sqrt(q.spring * (q.spring - q.deep)));
-      this.y = q.spring ? -q.deep + a * k - (a - q.deep) * k * k : -q.deep * (1 - k) ** 2;
-      if (before === 'down' || this.prevS < q.low) {
+      if (this.prevS < q.low) {
+        q.next = q.spring ? this.onto(q) : null;
         this.airT = 0;
-        this.airTime = clamp((q.to - q.low) / Math.max(4, this.speed), 0.14, 0.9);
+        this.airTime = clamp(((q.next ?? q.to) - q.low) / Math.max(4, this.speed), 0.14, 0.9);
         this.fell = false;
         this.bounced = true;
         this.onDeep(q.spring > 0);
       }
+      const k = clamp((s - q.low) / ((q.next ?? q.to) - q.low));
+      // thrown, it is as if she had jumped; otherwise it is a matter of getting an elbow over the edge
+      const a = 2 * (q.spring + Math.sqrt(q.spring * (q.spring - q.deep)));
+      this.y = q.next !== null ? -q.deep + 4 * (q.deep + HOP) * k * (1 - k) : q.spring ? -q.deep + a * k - (a - q.deep) * k * k : -q.deep * (1 - k) ** 2;
+      if (this.aside && this.y >= 0.1) {
+        this.move(this.aside);
+        this.aside = 0;
+      }
     }
     if (dt > 0) this.vy = clamp((this.y - was) / dt, -24, 24);
     this.airT = clamp(this.airT + dt / this.airTime);
-    if (s < q.to) return;
+    // over the edge of one of the roofs beside her by then, she can come down on that
+    const roof = s < q.to && s > q.low && was > this.y && this.y <= 0 && this.hollow && !this.hollow(s, this.x);
+    if (s < q.to && !roof) return;
     this.plunge = null;
     this.y = this.vy = 0;
     this.grounded = true;

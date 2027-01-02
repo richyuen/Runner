@@ -34,11 +34,11 @@ Calm mode takes out the flashes, most of the camera shake and the sweep round he
 - **The clock is your health.** Hitting things costs seconds, and at 9:00:00 the run is over.
 - **Little alarm clocks** are worth a quarter of a second each. They also trace the safe way through.
 - **Coffee** gives you a few seconds of going straight through everything.
-- **Close shaves**, late jumps and bouncing off taxis score extra and build your multiplier, up to x9. Getting hit resets it.
+- **Close shaves**, late jumps and bouncing off cars score extra and build your multiplier, up to x9. Getting hit resets it.
 - **Each day** is six legs: street, bike, over the roofs of the traffic, station, train, office. Finishing a leg buys time. Every day is faster, gives you less time back, and has its own weather.
 - **Between the legs** you see how she gets from one to the next. The bus leaves without her, so she helps herself to somebody's bicycle. She jumps off that and onto a bus, which is stuck like everything else in the street, so she leaves it again by the hatch in the roof. From the last roof she leaps straight down the steps to the metro, slips in as the doors close, runs the last of it up the stairs and across the square, and once she is past all the desks she dives for the time clock. The longest of these takes a little over three seconds on the first day, and less after that. The clock stands still meanwhile, and a tap or any key skips it.
 - **The view changes** from leg to leg. On the bike, on the roofs and on the train you are behind her, with three lanes to choose from. The camera comes round from her face as the leg begins, and from then on it stays at one height and never cuts away, whatever she jumps or ducks. The street, the station and the office are seen from the side, as they are in the film, and there the only way is forwards: over things, under them, or along the top. Cars, benches, news-stands, desks and cabinets all bear her weight.
-- **Up on the roofs** it also matters what is missing. Here and there the queue leaves a gap, or there is a taxi where a bus should be. Running off the edge costs seconds, but jump onto the taxi and it bounces you back up.
+- **Up on the roofs** it also matters what is missing. The whole street below is jammed, and while the buses and lorries bear you, the cars between them are too low to run on. Run off the edge and you hop along from one car to the next, until there is a roof ahead or you step across to one beside you. That costs a second, or nothing if you jumped down on purpose. Where people are crossing the street there is nothing to land on, so jump.
 - **The first day** is for finding your feet. It runs slower, leaves more room between things, takes less off the clock for a mistake, and says what to do and when. Until a move has worked, the world waits for you to make it. From the second day on there are no hints, and the rest of the help fades bit by bit.
 - **After work** comes the evening: what the day was like, the way home, and who is waiting there. The first time you see all of it, which takes about half a minute. Later evenings are a few scenes long, and never the same two days running. Tap or press space for the next scene, and twice to go straight to the next morning.
 
@@ -85,7 +85,7 @@ If you use a new Chinese character on screen, run `npm run fonts`: the font only
 
 ### Testing
 
-`npm test` checks the types and plays thousands of levels without a browser to check that the safe route really is safe, even after a coffee or a crash. The rest use your installed Chrome or Edge, and need `npm run dev` running:
+`npm test` checks the types and plays thousands of levels without a browser to check that the safe route really is safe, even after a coffee or a crash. It also lays out the traffic jam a few hundred times to check that every bus, lorry and car in it fits and that nothing stands on thin air. The rest use your installed Chrome or Edge, and need `npm run dev` running:
 
 | Command | What it tells you |
 |---|---|

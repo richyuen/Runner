@@ -120,6 +120,7 @@ export class Particles {
     this.pools = {
       dust: new Pool('puff', 'cream', 90, false),
       smoke: new Pool('puff', 'fog', 40, false),
+      fumes: new Pool('puff', 'tile', 44, false),
       ink: new Pool('shard', 'ink', 90, false),
       spark: new Pool('shard', 'orange', 90, false),
       sheet: new Pool('sheet', 'paper', 120, true),
@@ -142,6 +143,10 @@ export class Particles {
   }
   smoke(x: number, y: number, z: number, n: number, drift: number) {
     for (let i = 0; i < n; i++) this.emit('smoke', new THREE.Vector3(x + rnd(-0.2, 0.2), y, z), new THREE.Vector3(rnd(-0.6, 0.6), rnd(0.3, 1.2), -drift * rnd(0.2, 0.6)), { size: rnd(0.12, 0.26), life: rnd(0.4, 0.9), drag: 1.8, gravity: -0.8, grow: 1.9 });
+  }
+  /** What comes out of the back of something that is not going anywhere. */
+  fumes(x: number, y: number, z: number, big = 1) {
+    this.emit('fumes', new THREE.Vector3(x, y, z), new THREE.Vector3(rnd(-0.35, 0.35), rnd(0.35, 0.8), rnd(0.4, 1)), { size: rnd(0.13, 0.22) * big, life: rnd(1, 2), drag: 0.9, gravity: -0.55, grow: 2.1, w: new THREE.Vector3(rnd(-0.6, 0.6), rnd(-0.6, 0.6), rnd(-0.6, 0.6)) });
   }
   splat(x: number, y: number, z: number, n: number, power: number, drift = 0) {
     for (let i = 0; i < n; i++)

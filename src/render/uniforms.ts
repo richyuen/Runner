@@ -12,14 +12,20 @@ export const hex = (h: string) => {
   return new THREE.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 };
 
-/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 1.25 = the same, and in the soft light that is kept for her skin, 2 = gives off light, 3 = glass, 4 = pickups: flat, bright, never lost in the fog, 5 = other people's skin: hardly hatched, 6 and up = an accent painted onto the colour that many places less five before it in the list, with no line round it. */
+/** Fourth component is the paint's behaviour: 1 = accent (never greyed out), 1.25 = the same, and in the soft light that is kept for her skin, 2 = gives off light, 3 = glass, 4 = pickups: flat, bright, never lost in the fog, 3.75 = the same, for lights that she need not look out for, 5 = other people's skin: hardly hatched, 6 and up = an accent painted onto the colour that many places less five before it in the list, with no line round it. */
 const KIND: Partial<Record<PaletteName, number>> = {
   orange: 1, orangedark: 1, blue: 1, bluedark: 1, skin: 1.25, blush: 6, lip: 7, freckle: 8, knit: 6, fold: 6, ginger: 1, tabby: 6,
   lamp: 2, screen: 2, glasslit: 2,
   glass: 3,
   signal: 4, title: 4,
+  brake: 3.75, beam: 3.75,
   skin2: 5,
 };
+
+/** What cars are painted in. Every one of them that is modelled in `paint` gets one of these, and the more often it is in here, the more often it is on the road. */
+export const PAINTS: readonly PaletteName[] = [
+  'paper', 'paper', 'paper', 'pale', 'pale', 'pale', 'fog', 'fog', 'cream', 'cream', 'slate', 'slate', 'char', 'busblue', 'busblue', 'denim', 'red', 'red', 'leaf', 'ochre',
+];
 
 export const PAL = PALETTE_NAMES.map((n) => {
   const c = hex(palette[n]);

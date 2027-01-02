@@ -47,5 +47,9 @@
   "signal": "#ff6a20",
   "title": "#e85e1e",
   "ginger": "#dd8a37",
-  "tabby": "#b9601f"
+  "tabby": "#b9601f",
+  "paint": "#bfc5be",
+  "brake": "#b4241b",
+  "cab": "#bfa353",
+  "beam": "#fff1c4"
 }

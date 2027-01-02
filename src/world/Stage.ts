@@ -7,6 +7,9 @@ import { OUTSIDE } from '../render/uniforms';
 /** `unseen` things only stand in the sun's way: they shape the light indoors and are never drawn. */
 export type MatKind = 'solid' | 'crowd' | 'wind' | 'wire' | 'ground' | 'sheer' | 'unseen';
 
+/** Whether it moves, and so has to be written afresh in every frame. Of some things that do there are a great many, all the way down the street. */
+export type Moves = boolean | 'many';
+
 /** One placed prop. World z is -s, where s is distance travelled. */
 export interface Placed {
   s: number;
@@ -57,7 +60,7 @@ export class Track {
   private caster: THREE.InstancedMesh | null = null;
   private mid = -1;
 
-  constructor(readonly name: string, private geo: THREE.BufferGeometry, private mat: InkMaterial, private cast: boolean, readonly dynamic: boolean, private lo_: THREE.BufferGeometry | null, private split: number, private seen = true) {
+  constructor(readonly name: string, private geo: THREE.BufferGeometry, private mat: InkMaterial, private cast: boolean, readonly dynamic: Moves, private lo_: THREE.BufferGeometry | null, private split: number, private seen = true) {
     this.mesh = this.alloc(16);
   }
 
@@ -73,7 +76,7 @@ export class Track {
       return m;
     };
     const m = make(this.geo);
-    if (this.lo_ && !this.dynamic) {
+    if (this.lo_ && this.dynamic !== true) {
       this.far = make(this.lo_);
       if (this.cast) {
         // shares the near mesh's instances, but is only ever seen by the sun
@@ -135,22 +138,45 @@ export class Track {
     this.lo = this.hi = this.mid = -1;
   }
 
+  /** Puts one of them in place `k` of what is drawn. */
+  private put(p: Placed, m: THREE.InstancedMesh, k: number) {
+    (m.instanceMatrix.array as Float32Array).set(this.mats.subarray(p.i * 16, p.i * 16 + 16), k * 16);
+    (m.geometry.attributes.aInst!.array as Float32Array).set(this.insts.subarray(p.i * 4, p.i * 4 + 4), k * 4);
+  }
+
   update(from: number, to: number, eye: number, reach: number) {
     const it = this.items;
     if (!it.length) return;
     const M = this.mesh.instanceMatrix.array as Float32Array;
     const A = this.mesh.geometry.attributes.aInst!.array as Float32Array;
+    // how many of these are close enough to matter to the sun's depth pass
+    let near = 0;
     if (this.dynamic) {
+      const { far } = this;
+      const mid = far ? eye + this.split : Infinity;
       let k = 0;
       for (const p of it) {
-        if (p.hidden || p.s < from || p.s > to) continue;
+        if (p.hidden || p.s < from || p.s > Math.min(to, mid)) continue;
         this.write(p);
-        M.set(this.mats.subarray(p.i * 16, p.i * 16 + 16), k * 16);
-        A.set(this.insts.subarray(p.i * 4, p.i * 4 + 4), k * 4);
-        k++;
+        this.put(p, this.mesh, k++);
+        if (p.s < eye + reach) near = k;
       }
       this.mesh.count = k;
       this.mesh.visible = k > 0;
+      if (far) {
+        let n = 0;
+        for (const p of it) {
+          if (p.hidden || p.s <= mid || p.s > to) continue;
+          this.write(p);
+          this.put(p, far, n++);
+          // the sun gets all of them out of the same buffer, one after another
+          if (p.s < eye + reach) this.put(p, this.mesh, near++);
+        }
+        far.count = n;
+        far.visible = n > 0;
+        far.instanceMatrix.needsUpdate = true;
+        far.geometry.attributes.aInst!.needsUpdate = true;
+      }
     } else {
       let lo = 0;
       let hi = it.length;
@@ -176,12 +202,7 @@ export class Track {
       }
     }
     this.dirty = false;
-    // how many of these are close enough to matter to the sun's depth pass
-    let near = this.mesh.count;
-    if (!this.dynamic) {
-      near = 0;
-      while (this.lo + near < this.hi && it[this.lo + near]!.s < eye + reach) near++;
-    }
+    if (!this.dynamic) while (this.lo + near < this.hi && it[this.lo + near]!.s < eye + reach) near++;
     if (this.caster) {
       this.caster.count = near;
       this.caster.visible = near > 0;
@@ -232,8 +253,8 @@ export class Stage {
     for (const t of this.tracks.values()) t.clear();
   }
 
-  place(prop: string, s: number, x: number, o: PlaceOpts = {}, kind: MatKind = 'solid', dynamic = false): Placed {
-    const key = `${prop}|${kind}|${dynamic ? 'd' : 's'}`;
+  place(prop: string, s: number, x: number, o: PlaceOpts = {}, kind: MatKind = 'solid', dynamic: Moves = false): Placed {
+    const key = `${prop}|${kind}|${dynamic ? (dynamic === true ? 'd' : 'm') : 's'}`;
     let t = this.tracks.get(key);
     if (!t) {
       const lo = `${prop}_lo`;

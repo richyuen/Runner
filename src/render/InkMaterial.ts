@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PAL, U } from './uniforms';
+import { PAINTS, PAL, PALETTE_INDEX, U } from './uniforms';
 
 export interface InkOptions {
   /** Pulls trailing vertices into streaks along uSmear. For the hero. */
@@ -21,6 +21,10 @@ const VERT = /* glsl */ `
 #include <common>
 #include <skinning_pars_vertex>
 #define PAL_N ${PAL.length}
+#define PAINT ${PALETTE_INDEX.paint}
+#define BRAKE ${PALETTE_INDEX.brake}
+#define UNLIT ${PALETTE_INDEX.red}
+const int PAINTS[${PAINTS.length}] = int[${PAINTS.length}](${PAINTS.map((n) => PALETTE_INDEX[n]).join(', ')});
 attribute float aPal;
 uniform vec4 uPal[PAL_N];
 uniform vec4 uBend;
@@ -131,7 +135,12 @@ void main() {
   vec4 mv = viewMatrix * wp;
   vDepth = -mv.z;
   int pi = int(aPal + 0.5);
+  if (pi == PAINT) pi = PAINTS[int(fract(inst.x * 7.7 + 0.13) * ${PAINTS.length}.0)];
   vCol = uPal[pi];
+  #if defined(USE_INSTANCING) && !defined(CROWD) && !defined(WIND)
+    // only those who are standing still have their foot on it
+    if (pi == BRAKE && inst.y < 0.5) vCol = vec4(uPal[UNLIT].rgb * 0.8, 0.0);
+  #endif
   vInst = inst;
   #ifdef WIND
     vFlag = 0.0;
@@ -328,9 +337,9 @@ void main() {
   vec3 mirror = vec3(0.0);
 
   #ifndef SMEAR
-  // Snow and sand settle thickly where nobody goes and wear into tracks down the road
+  // Snow and sand settle thickly where nobody goes and wear into tracks down the road, which is a wide one if she is up on the roofs
   if (uCover.a > 0.0 && N.y > 0.3 && !accent && !signal && !emit) {
-    float road = vWPos.y < 0.12 ? 1.0 - smoothstep(3.2, 3.9, abs(vWPos.x)) : 0.0;
+    float road = vWPos.y < 0.12 ? 1.0 - smoothstep(0.0, 0.7, abs(vWPos.x) - (vWPos.y < -2.6 ? 6.3 : 3.2)) : 0.0;
     float worn = texture2D(uNoise, vec2(vWPos.x * 0.42, vWPos.z * 0.011)).r;
     float heap = texture2D(uNoise, vWPos.xz * 0.21 + vWPos.y * 0.3).g;
     float c = smoothstep(0.3, 0.7, N.y) * uCover.a - road * (0.12 + 0.85 * worn) + (heap - 0.5) * 0.45 + (fine - 0.5) * 0.12;
@@ -434,7 +443,7 @@ void main() {
 
   // alpha: 1 = keep the colour. A negative id marks what she can run into or pick up
   oColor = vec4(col, signal ? 1.0 : accent ? 1.0 - f * 0.5 : 0.0);
-  bool matters = vId < 960.0 && (signal || accent || vFlag > 0.8);
+  bool matters = vId < 960.0 && ((signal && vCol.a > 3.9) || accent || vFlag > 0.8);
   oInfo = vec4((mat3(viewMatrix) * N).xy, vDepth, matters ? -1.0 - vId : vId);
 }
 `;
